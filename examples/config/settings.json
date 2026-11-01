@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "memory": { "autoSave": true, "retrievalLimit": 8, "retrievalTokenBudget": 3000, "historyMessages": 20 },
+  "workspace": {
+    "defaultWorkspace": "",
+    "authorizedDirectories": ["~/Projects/acme-android-sdk", "~/Projects/acme-ios-sdk"],
+    "excludedNames": ["node_modules", ".git", "build", "dist", "out", ".dart_tool", ".gradle", "Pods", "DerivedData", ".idea", ".vscode", ".next", "coverage", ".cache", "vendor", ".build", ".pub-cache", "target"],
+    "maxIndexedFiles": 20000
+  },
+  "agent": { "maxIterations": 40, "taskTimeoutMs": 1800000, "commandTimeoutMs": 600000, "maxToolRetries": 3 },
+  "appearance": { "theme": "dark", "accent": "cyan", "fontSize": "medium", "sidebarCollapsed": false },
+  "logs": { "retentionDays": 30 }
+}

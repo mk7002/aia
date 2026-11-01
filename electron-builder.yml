@@ -1,0 +1,14 @@
+appId: com.mk.friday
+productName: FRIDAY
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - node_modules/better-sqlite3/**
+mac:
+  category: public.app-category.developer-tools
+  target: [dir, dmg]
+  identity: null

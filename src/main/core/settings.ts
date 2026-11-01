@@ -1,0 +1,191 @@
+import { promises as fs } from 'node:fs';
+import { z } from 'zod';
+import type { DeepPartial, Settings } from '@shared/types';
+import type { DataPaths } from './paths';
+import { atomicWrite, exists, safeJsonParse } from './util';
+import { FridayError } from './errors';
+
+export const DEFAULT_MODEL = 'claude-opus-5-5';
+
+export const DEFAULT_SETTINGS: Settings = {
+  version: 1,
+  ai: {
+    provider: 'anthropic',
+    model: DEFAULT_MODEL,
+    claudeCodeModel: '',
+    maxOutputTokens: 32000,
+    effort: 'high',
+    requestTimeoutMs: 600_000,
+    maxRetries: 2,
+    refusalFallback: true,
+    webResearch: false,
+  },
+  memory: { autoSave: true, retrievalLimit: 8, retrievalTokenBudget: 3000, historyMessages: 20 },
+  workspace: {
+    defaultWorkspace: '',
+    authorizedDirectories: [],
+    excludedNames: [
+      'node_modules', '.git', 'build', 'dist', 'out', '.dart_tool', '.gradle', 'Pods', 'DerivedData',
+      '.idea', '.vscode', '.next', 'coverage', '.cache', 'vendor', '.build', '.pub-cache', 'target',
+    ],
+    maxIndexedFiles: 20000,
+  },
+  permissions: {
+    autonomy: 'balanced',
+    fileWrite: 'allow',
+    terminal: 'allow',
+    dependencyInstall: 'ask',
+    externalAccess: 'ask',
+    gitWrite: 'ask',
+  },
+  agent: { maxIterations: 40, taskTimeoutMs: 30 * 60_000, commandTimeoutMs: 10 * 60_000, maxToolRetries: 3 },
+  appearance: { theme: 'dark', accent: 'cyan', fontSize: 'medium', sidebarCollapsed: false },
+  logs: { retentionDays: 30 },
+  backup: { autoBackupDir: '', frequency: 'daily', keep: 10 },
+};
+
+const permissionMode = z.enum(['allow', 'ask', 'deny']);
+
+export const SettingsSchema = z.object({
+  version: z.literal(1),
+  ai: z.object({
+    provider: z.enum(['anthropic', 'claude-code']),
+    model: z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9._:@/-]+$/, 'Invalid model identifier'),
+    claudeCodeModel: z.string().trim().max(200).regex(/^[A-Za-z0-9._:@/[\]-]*$/, 'Invalid model identifier'),
+    maxOutputTokens: z.number().int().min(256).max(128_000),
+    effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
+    requestTimeoutMs: z.number().int().min(10_000).max(3_600_000),
+    maxRetries: z.number().int().min(0).max(5),
+    refusalFallback: z.boolean(),
+    webResearch: z.boolean(),
+  }),
+  memory: z.object({
+    autoSave: z.boolean(),
+    retrievalLimit: z.number().int().min(0).max(50),
+    retrievalTokenBudget: z.number().int().min(0).max(50_000),
+    historyMessages: z.number().int().min(2).max(200),
+  }),
+  workspace: z.object({
+    defaultWorkspace: z.string().max(1024),
+    authorizedDirectories: z.array(z.string().min(1).max(1024)).max(100),
+    excludedNames: z.array(z.string().min(1).max(200)).max(500),
+    maxIndexedFiles: z.number().int().min(100).max(500_000),
+  }),
+  permissions: z.object({
+    autonomy: z.enum(['cautious', 'balanced', 'autonomous']),
+    fileWrite: permissionMode,
+    terminal: permissionMode,
+    dependencyInstall: permissionMode,
+    externalAccess: permissionMode,
+    gitWrite: permissionMode,
+  }),
+  agent: z.object({
+    maxIterations: z.number().int().min(1).max(200),
+    taskTimeoutMs: z.number().int().min(10_000).max(24 * 3_600_000),
+    commandTimeoutMs: z.number().int().min(1_000).max(4 * 3_600_000),
+    maxToolRetries: z.number().int().min(0).max(10),
+  }),
+  appearance: z.object({
+    theme: z.enum(['dark', 'light']),
+    accent: z.enum(['cyan', 'blue', 'violet']),
+    fontSize: z.enum(['small', 'medium', 'large']),
+    sidebarCollapsed: z.boolean(),
+  }),
+  logs: z.object({ retentionDays: z.number().int().min(1).max(3650) }),
+  backup: z.object({
+    autoBackupDir: z.string().max(1024),
+    frequency: z.enum(['off', 'daily', 'weekly']),
+    keep: z.number().int().min(1).max(365),
+  }),
+});
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+export function deepMerge<T>(base: T, patch: unknown): T {
+  if (!isPlainObject(base) || !isPlainObject(patch)) return (patch === undefined ? base : (patch as T));
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    out[k] = isPlainObject(v) && isPlainObject(out[k]) ? deepMerge(out[k], v) : v;
+  }
+  return out as T;
+}
+
+type Listener = (settings: Settings) => void;
+
+/**
+ * Settings persisted as three files:
+ *   providers.json   — AI provider config (never contains credentials)
+ *   permissions.json — autonomy and approval policy
+ *   settings.json    — everything else
+ * Invalid files are preserved as *.invalid-<timestamp> and replaced with defaults.
+ */
+export class SettingsService {
+  private current: Settings = structuredClone(DEFAULT_SETTINGS);
+  private listeners = new Set<Listener>();
+  readonly warnings: string[] = [];
+
+  constructor(private readonly paths: DataPaths) {}
+
+  get(): Settings {
+    return structuredClone(this.current);
+  }
+
+  onChange(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async load(): Promise<Settings> {
+    const general = await this.readJson(this.paths.settingsFile);
+    const providers = await this.readJson(this.paths.providersFile);
+    const permissions = await this.readJson(this.paths.permissionsFile);
+    let merged: unknown = structuredClone(DEFAULT_SETTINGS);
+    if (general) merged = deepMerge(merged, { ...general, ai: undefined, permissions: undefined });
+    if (providers) merged = deepMerge(merged, { ai: providers });
+    if (permissions) merged = deepMerge(merged, { permissions });
+    const parsed = SettingsSchema.safeParse(merged);
+    if (parsed.success) {
+      this.current = parsed.data;
+    } else {
+      this.warnings.push(`Settings contained invalid values and were reset to defaults: ${parsed.error.issues.map((i) => i.path.join('.') + ' ' + i.message).join('; ')}`);
+      this.current = structuredClone(DEFAULT_SETTINGS);
+    }
+    await this.persist();
+    return this.get();
+  }
+
+  async update(patch: DeepPartial<Settings>): Promise<Settings> {
+    const merged = deepMerge(this.current, patch);
+    const parsed = SettingsSchema.safeParse(merged);
+    if (!parsed.success) {
+      throw new FridayError('validation', 'Invalid settings', {
+        details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n'),
+      });
+    }
+    this.current = parsed.data;
+    await this.persist();
+    for (const l of this.listeners) l(this.get());
+    return this.get();
+  }
+
+  private async persist(): Promise<void> {
+    const { ai, permissions, ...general } = this.current;
+    await atomicWrite(this.paths.settingsFile, JSON.stringify(general, null, 2) + '\n');
+    await atomicWrite(this.paths.providersFile, JSON.stringify(ai, null, 2) + '\n');
+    await atomicWrite(this.paths.permissionsFile, JSON.stringify(permissions, null, 2) + '\n');
+  }
+
+  private async readJson(file: string): Promise<Record<string, unknown> | null> {
+    if (!(await exists(file))) return null;
+    const text = await fs.readFile(file, 'utf8');
+    const parsed = safeJsonParse<unknown>(text);
+    if (parsed.ok && isPlainObject(parsed.value)) return parsed.value;
+    const backup = `${file}.invalid-${Date.now()}`;
+    await fs.copyFile(file, backup);
+    this.warnings.push(`${file} was not valid JSON; preserved as ${backup} and replaced with defaults.`);
+    return null;
+  }
+}

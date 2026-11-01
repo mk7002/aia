@@ -1,0 +1,286 @@
+export interface Migration {
+  version: number;
+  name: string;
+  sql: string;
+}
+
+// Migrations are append-only. Never edit a released migration — add a new one.
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'initial_schema',
+    sql: `
+CREATE TABLE kv (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL UNIQUE,
+  technologies TEXT NOT NULL DEFAULT '[]',
+  build_commands TEXT NOT NULL DEFAULT '[]',
+  test_commands TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+  created_by_friday INTEGER NOT NULL DEFAULT 0,
+  excludes TEXT NOT NULL DEFAULT '[]',
+  file_count INTEGER NOT NULL DEFAULT 0,
+  indexed_at TEXT,
+  last_activity_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE project_files (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  rel_path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mtime_ms INTEGER NOT NULL,
+  language TEXT,
+  PRIMARY KEY (project_id, rel_path)
+);
+
+CREATE TABLE conversations (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_conversations_updated ON conversations(updated_at DESC);
+
+CREATE TABLE tasks (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('pending','running','awaiting_approval','completed','failed','cancelled','interrupted')),
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  progress REAL NOT NULL DEFAULT 0,
+  iterations INTEGER NOT NULL DEFAULT 0,
+  retry_count INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  final_report TEXT,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_tasks_status ON tasks(status, updated_at DESC);
+
+CREATE TABLE task_steps (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','in_progress','done','failed','skipped')),
+  note TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_task_steps_task ON task_steps(task_id, idx);
+
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'complete',
+  error TEXT,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  meta TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at);
+
+CREATE VIRTUAL TABLE messages_fts USING fts5(text, content='messages', content_rowid='rowid', tokenize='porter unicode61');
+CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+END;
+CREATE TRIGGER messages_au AFTER UPDATE OF text ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+  INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);
+END;
+
+CREATE TABLE tool_executions (
+  id TEXT PRIMARY KEY,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  message_id TEXT,
+  tool TEXT NOT NULL,
+  input TEXT NOT NULL,
+  output TEXT,
+  status TEXT NOT NULL,
+  risk TEXT NOT NULL,
+  error TEXT,
+  exit_code INTEGER,
+  duration_ms INTEGER,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX idx_tool_exec_task ON tool_executions(task_id, created_at);
+
+CREATE TABLE file_changes (
+  id TEXT PRIMARY KEY,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('created','modified','deleted','moved')),
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_file_changes_task ON file_changes(task_id);
+
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  tool TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  risk TEXT NOT NULL,
+  input TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','approved','denied','expired')),
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE INDEX idx_approvals_status ON approvals(status, created_at DESC);
+
+CREATE TABLE memories (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  content TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK (scope IN ('global','project')),
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active','superseded','pending_approval')),
+  superseded_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_used_at TEXT,
+  use_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_memories_status ON memories(status, updated_at DESC);
+
+CREATE VIRTUAL TABLE memories_fts USING fts5(content, kind UNINDEXED, content='memories', content_rowid='rowid', tokenize='porter unicode61');
+CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
+  INSERT INTO memories_fts(rowid, content, kind) VALUES (new.rowid, new.content, new.kind);
+END;
+CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN
+  INSERT INTO memories_fts(memories_fts, rowid, content, kind) VALUES ('delete', old.rowid, old.content, old.kind);
+END;
+CREATE TRIGGER memories_au AFTER UPDATE OF content, kind ON memories BEGIN
+  INSERT INTO memories_fts(memories_fts, rowid, content, kind) VALUES ('delete', old.rowid, old.content, old.kind);
+  INSERT INTO memories_fts(rowid, content, kind) VALUES (new.rowid, new.content, new.kind);
+END;
+
+-- Provenance and usage of memories (which conversation created it, which messages used it).
+CREATE TABLE memory_sources (
+  id TEXT PRIMARY KEY,
+  memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+  relation TEXT NOT NULL CHECK (relation IN ('created_from','used_by','superseded')),
+  source_type TEXT NOT NULL,
+  source_ref TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_memory_sources_memory ON memory_sources(memory_id);
+
+-- Searchable index of the markdown brain (daily notes, project knowledge, knowledge files, skills).
+-- The markdown files are the source of truth; this table is rebuilt from them.
+CREATE TABLE knowledge_chunks (
+  id TEXT PRIMARY KEY,
+  source_type TEXT NOT NULL,
+  path TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  project_id TEXT,
+  file_mtime_ms INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_knowledge_path ON knowledge_chunks(path);
+
+CREATE VIRTUAL TABLE knowledge_fts USING fts5(title, content, content='knowledge_chunks', content_rowid='rowid', tokenize='porter unicode61');
+CREATE TRIGGER knowledge_ai AFTER INSERT ON knowledge_chunks BEGIN
+  INSERT INTO knowledge_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
+END;
+CREATE TRIGGER knowledge_ad AFTER DELETE ON knowledge_chunks BEGIN
+  INSERT INTO knowledge_fts(knowledge_fts, rowid, title, content) VALUES ('delete', old.rowid, old.title, old.content);
+END;
+CREATE TRIGGER knowledge_au AFTER UPDATE ON knowledge_chunks BEGIN
+  INSERT INTO knowledge_fts(knowledge_fts, rowid, title, content) VALUES ('delete', old.rowid, old.title, old.content);
+  INSERT INTO knowledge_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
+END;
+
+CREATE TABLE skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  path TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  built_in INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL,
+  approved_hash TEXT,
+  last_run_at TEXT,
+  run_count INTEGER NOT NULL DEFAULT 0,
+  failure_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE skill_runs (
+  id TEXT PRIMARY KEY,
+  skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  status TEXT NOT NULL,
+  detail TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE activity_logs (
+  id TEXT PRIMARY KEY,
+  level TEXT NOT NULL,
+  category TEXT NOT NULL,
+  action TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  details TEXT,
+  task_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_activity_created ON activity_logs(created_at DESC);
+CREATE INDEX idx_activity_category ON activity_logs(category, created_at DESC);
+
+CREATE TABLE parity_reports (
+  id TEXT PRIMARY KEY,
+  android_path TEXT NOT NULL,
+  ios_path TEXT NOT NULL,
+  report TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+`,
+  },
+  {
+    version: 2,
+    name: 'usage_events',
+    sql: `
+-- One row per model call (API) or per Claude Code run, for the token usage views.
+CREATE TABLE usage_events (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_usage_created ON usage_events(created_at);
+CREATE INDEX idx_usage_conversation ON usage_events(conversation_id);
+`,
+  },
+];
+
+export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

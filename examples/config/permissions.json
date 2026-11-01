@@ -1,0 +1,8 @@
+{
+  "autonomy": "balanced",
+  "fileWrite": "allow",
+  "terminal": "allow",
+  "dependencyInstall": "ask",
+  "externalAccess": "ask",
+  "gitWrite": "ask"
+}
