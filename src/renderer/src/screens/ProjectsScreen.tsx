@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ai } from '../lib/assistant';
 import { Boxes, FolderOpen, FolderPlus, MessageSquarePlus, RefreshCw, Trash2 } from 'lucide-react';
 import type { Project, ProjectDetail } from '@shared/types';
 import { useApp } from '../state/store';
@@ -35,19 +36,19 @@ export function ProjectsScreen({ projectId }: { projectId?: string }) {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Projects" subtitle="Projects FRIDAY created or that you added. Adding a project authorizes FRIDAY to work in that directory." actions={<Button variant="primary" size="sm" icon={<FolderPlus className="size-3.5" />} loading={adding} onClick={() => void addExisting()}>Add existing project</Button>} />
+      <PageHeader title="Projects" subtitle={`Projects ${ai()} created or that you added. Adding a project authorizes ${ai()} to work in that directory.`} actions={<Button variant="primary" size="sm" icon={<FolderPlus className="size-3.5" />} loading={adding} onClick={() => void addExisting()}>Add existing project</Button>} />
       <div className="flex min-h-0 flex-1">
         <div className="w-80 shrink-0 overflow-y-auto border-r border-line p-3">
           {!projects ? (
             <Spinner />
           ) : projects.length === 0 ? (
-            <EmptyState icon={<Boxes className="size-5" />} title="No projects">Add an existing repository, or ask FRIDAY to create a new one in the workspace.</EmptyState>
+            <EmptyState icon={<Boxes className="size-5" />} title="No projects">Add an existing repository, or ask {ai()} to create a new one in the workspace.</EmptyState>
           ) : (
             projects.map((p) => (
               <button type="button" key={p.id} onClick={() => navigate({ name: 'projects', projectId: p.id })} className={cx('mb-1 w-full rounded-lg px-3 py-2.5 text-left', p.id === projectId ? 'bg-surface-3' : 'hover:bg-surface-2')}>
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate font-medium text-fg">{p.name}</span>
-                  {p.createdByFriday && <Badge tone="accent">by FRIDAY</Badge>}
+                  {p.createdByFriday && <Badge tone="accent">by {ai()}</Badge>}
                   {p.status === 'archived' && <Badge>archived</Badge>}
                 </div>
                 <p className="mt-0.5 truncate text-[0.78em] text-faint">{p.technologies.join(' · ') || 'technologies unknown'}</p>
@@ -235,7 +236,7 @@ function ProjectDetailView({ id, onChanged }: { id: string; onChanged: () => Pro
           </>
         }
       >
-        <p className="text-muted">FRIDAY will stop tracking this project and lose access to its directory. Files on disk and the project knowledge Markdown file are not deleted.</p>
+        <p className="text-muted">{ai()} will stop tracking this project and lose access to its directory. Files on disk and the project knowledge Markdown file are not deleted.</p>
       </Modal>
     </div>
   );

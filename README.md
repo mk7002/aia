@@ -1,6 +1,6 @@
 # FRIDAY — personal AI desktop assistant
 
-FRIDAY is a macOS desktop assistant (Electron + React + TypeScript) that uses Claude as its reasoning engine, keeps its own persistent memory in readable Markdown, and does real software-engineering work through a controlled, auditable tool layer: file operations, a terminal runner, Git, project creation, build/test loops, debugging and Android/iOS SDK parity analysis.
+FRIDAY is a macOS desktop assistant (Electron + React + TypeScript) that uses Claude as its reasoning engine, keeps its own persistent memory in readable Markdown, and does real software-engineering work through a controlled, auditable tool layer: file operations, a terminal runner, Git, project creation, build/test loops, debugging, and everyday writing help (grammar, emails).
 
 Every action FRIDAY takes is validated against a schema, checked by a permission engine, logged, and — when it is risky — paused for your approval.
 
@@ -67,7 +67,7 @@ Alternatively, launch with `ANTHROPIC_API_KEY` in the environment; a stored key 
 
 Defaults: model `claude-opus-5-5`, adaptive thinking, effort `high`, streaming, 2 bounded retries, server-side refusal fallback enabled (Anthropic beta, supported models only), web research **off**.
 
-Without a key (or without Claude Code) FRIDAY still launches; memory, projects, skills, tasks, activity, backups and the SDK parity analyzer work. Chat explains what is missing.
+Without a key (or without Claude Code) FRIDAY still launches; memory, projects, skills, tasks, activity and backups work. Chat explains what is missing.
 
 ## What FRIDAY can do
 
@@ -77,11 +77,16 @@ Without a key (or without Claude Code) FRIDAY still launches; memory, projects, 
 | **Agent engine** | Tool-use loop with typed tools, plans (`plan_task`/`update_plan`), iteration limit, task timeout, identical-call retry limit, cancellation that kills child process groups, and a factual execution report built from recorded tool runs. |
 | **Memory** | `MEMORY.md` long-term memory, daily notes, per-project `KNOWLEDGE.md`, knowledge files, conversation history — indexed with SQLite FTS5 and retrieved selectively per request (never the whole database). Conflict detection, explicit supersession, approval for permanent preferences, backups of every edit. |
 | **Projects** | Add existing repositories (detects Flutter/Dart, Android/Gradle/Kotlin, iOS/Xcode/CocoaPods/SPM, Node/TypeScript, …), refresh the index (respects `.gitignore`), project-scoped chat context, or let FRIDAY create new projects in the workspace — never overwriting a non-empty directory. |
-| **Tools** | list/read/search/info/write/edit/move/delete/compare files; `run_command` (argv only, no shell); git status/diff/log/branches/create branch/commit/push; create/inspect project; detect toolchains; memory search/save, project notes, daily notes, conversation search; core-instruction change proposals; skills; SDK parity. Optional Anthropic web search/fetch. |
-| **SDK parity** | Compares Android (Kotlin/Java) and iOS (Swift/Obj-C) public APIs, parameters, defaults, events and constants with `file:line` evidence and explicit statuses (Equivalent, Partially equivalent, Missing on Android/iOS, Behavior differs, Requires manual verification). Export Markdown/JSON/CSV. |
-| **Skills** | 10 built-in workflows (Create New Project, Debug Build Failure, Analyze Codebase, SDK Parity, Test Cases, Code Review, Error Logs, Daily Summary, Research, Project Docs) plus your own. Elevated user skills stay disabled until reviewed. |
+| **Tools** | list/read/search/info/write/edit/move/delete/compare files; `run_command` (argv only, no shell); git status/diff/log/branches/create branch/commit/push; create/inspect project; detect toolchains; memory search/save, project notes, daily notes, conversation search; core-instruction change proposals; skills. Optional Anthropic web search/fetch. |
+| **Skills** | 9 built-in workflows — everyday: Correct Grammar, Draft an Email, Summarize a Document, Translate, Plan My Day, Research a Topic, Summarize Daily Work; for coding: Create New Project, Debug Build Failure — plus your own. Elevated user skills stay disabled until reviewed. |
+| **Challenges** | 365Days-style habit challenges: yes/no or numeric targets, durations, schedules, reminders, one-tap check-ins, streaks, calendar heatmap, insights and leaderboard. Claude can plan challenges from a goal, create them and log check-ins from chat, and coach you on your progress. See [docs/CHALLENGES.md](docs/CHALLENGES.md). |
+| **Shortcuts** | One-click Run buttons that chain steps: Ask FRIDAY (with skills), clipboard, notifications, open apps/sites, speak, notes, find files, Git and commands. Templates (fix grammar in clipboard, plan my day, build app from branch, code review a branch…), Claude steps that do real work with tools, triggers that run shortcuts automatically (time, interval, new file, new commits, app opens), describe-it-to-FRIDAY drafting, inputs (incl. a git-branch picker), live progress, review-before-run safety, pin to Dashboard, ⌘K and chat. See [docs/SHORTCUTS.md](docs/SHORTCUTS.md). |
+| **Daily** | Morning standup (Yesterday / Today / Blockers) and evening wrap-up (done, still open incl. unpushed work and forgotten stashes, first thing tomorrow) written from real git commits, tasks, shortcut runs, Claude Code sessions and challenges; scheduled, copyable, in chat. See [docs/DAILY.md](docs/DAILY.md). |
 | **Memory chips** | Multiple portable minds (FRIDAY, JARVIS, …): each chip is one folder with its own personality, memory, skills, conversations and settings. Create from the default knowledge, hot-swap, fork, import from backups. See [docs/MEMORY_CHIPS.md](docs/MEMORY_CHIPS.md). |
+| **Import from Claude** | Bring in your claude.ai / Claude app export (.zip) and Claude Code history (`~/.claude`): chats become searchable history, Projects and memory notes become knowledge, optional distillation proposes long-term memories you approve one by one, and **Live sync** keeps Claude Code history current automatically and auto-imports new claude.ai exports from your Downloads. See [docs/IMPORT.md](docs/IMPORT.md). |
+| **JARVIS layer** | Animated arc-reactor core showing live state, chip boot sequence, ⌘K command palette, ⌥Space Quick Ask HUD over any app, spoken replies (macOS voices), local briefings and real system vitals, routines & reminders with notifications. A live Claude widget shows how many Claude instances are working (FRIDAY's own and Claude Code sessions on your Mac) and how much of your plan's session and weekly limits is left. See [docs/EXPERIENCE.md](docs/EXPERIENCE.md). |
 | **Control** | Dashboard, task list with plans/tool output/file changes/approvals/final reports, searchable activity log with retention and export, global Stop (⌘.). |
+| **Always allow** | An approval card for an unrecognised command offers **Always allow**: that command (e.g. `php artisan migrate:status …`) then runs without asking in that folder and its subfolders. Not offered for shells or inline code (`bash -c`, `node -e`); deleting, pushing, publishing, sensitive files and paths outside your folders always ask. Review and remove rules in Settings → Permissions → Always allowed commands. Syntax checks (`php -l`, `ruby -c`, `node --check`) never need approval. |
 
 Try: *"FRIDAY, create a Flutter application for reading English stories."* · *"Find why the latest build is failing."* · *"Compare the Android and iOS SDKs in these two folders."* · *"Search my previous conversations for the CocoaPods fix."* · *"Summarize today's work."*
 
@@ -109,7 +114,7 @@ Chosen at first launch (default `~/FRIDAY/`). Move it later with **Settings → 
 ├── database/friday.sqlite   conversations, tasks, tool runs, approvals, memory index, activity
 ├── workspace/               projects FRIDAY creates
 ├── logs/                    redacted JSONL diagnostic logs (retention-pruned)
-└── exports/                 backups, conversation/activity/parity exports, trash for deleted files
+└── exports/                 backups, conversation/activity exports, trash for deleted files
 ```
 
 Markdown is the source of truth for memory; SQLite is an index plus metadata and can be rebuilt (**Memory → Re-index**). FRIDAY's own `config/`, `brain/` and `database/` are never accessible to file tools.

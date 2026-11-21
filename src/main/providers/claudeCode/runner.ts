@@ -29,6 +29,8 @@ export interface ClaudeCodeHandlers {
   onToolStart?: (name: string) => void;
   onRetry?: (info: { attempt: number; maxRetries: number; error: string }) => void;
   onInit?: (info: { model: string | null; mcpStatus: string | null }) => void;
+  /** Subscription usage windows (`rate_limit_event`). */
+  onRateLimit?: (info: Record<string, unknown>) => void;
 }
 
 export interface ClaudeCodeResult {
@@ -166,6 +168,8 @@ export async function runClaudeCode(o: ClaudeCodeRunOptions, h: ClaudeCodeHandle
           const servers = Array.isArray(msg.mcp_servers) ? (msg.mcp_servers as Json[]) : [];
           const friday = servers.find((s) => s.name === BRIDGE_SERVER_NAME);
           h.onInit?.({ model, mcpStatus: friday ? String(friday.status) : null });
+        } else if (type === 'rate_limit_event' && msg.rate_limit_info && typeof msg.rate_limit_info === 'object') {
+          h.onRateLimit?.(msg.rate_limit_info as Record<string, unknown>);
         } else if (type === 'system' && msg.subtype === 'api_retry') {
           lastRetryError = String(msg.error ?? 'unknown');
           h.onRetry?.({ attempt: Number(msg.attempt ?? 0), maxRetries: Number(msg.max_retries ?? 0), error: lastRetryError });

@@ -43,6 +43,7 @@ export function task(overrides: Partial<Task> = {}): Task {
 
 export function createBridge(opts: { configured?: boolean; conversations?: Conversation[] } = {}): FakeBridge {
   let listener: ((e: AgentEvent) => void) | null = null;
+  const routines: unknown[] = [];
   let settings: Settings = structuredClone(DEFAULT_SETTINGS);
   let provider: ProviderStatus = { provider: 'anthropic', configured: opts.configured ?? true, credentialSource: opts.configured === false ? 'none' : 'keychain', secureStorageAvailable: true };
   const claudeCodeStatus: ProviderStatus = {
@@ -83,12 +84,54 @@ export function createBridge(opts: { configured?: boolean; conversations?: Conve
       'chat:retry': () => ({ runId: 'run2' }),
       'chat:stop': () => undefined,
       'approval:list': () => [],
+      'permissions:rules': () => [],
       'approval:resolve': (req) => ({ id: (req as { id: string }).id, status: (req as { approved: boolean }).approved ? 'approved' : 'denied' }),
       'projects:list': () => [],
       'app:dashboard': () => dashboard,
       'tasks:list': () => [task(), task({ id: 't2', title: 'Old task', status: 'completed', progress: 1 })],
       'tasks:get': (req) => ({ task: task({ id: (req as { id: string }).id }), tools: [], fileChanges: [], approvals: [] }),
       'tasks:cancel': () => undefined,
+      'chips:list': () => [
+        { id: 'chip1', name: 'FRIDAY', description: '', createdAt: now(), path: '/c/friday', active: true, available: true, lastLoadedAt: now(), accent: 'cyan' },
+        { id: 'chip2', name: 'JARVIS', description: 'Research', createdAt: now(), path: '/c/jarvis', active: false, available: true, lastLoadedAt: null, accent: 'blue' },
+      ],
+      'chips:load': () => ({}),
+      'memory:list': () => [],
+      'skills:list': () => [],
+      'briefing:get': () => ({ greeting: 'Good evening, boss.', summary: 'All systems nominal.', items: [{ id: 'backup', tone: 'info', title: 'Automatic backups are off' }], generatedAt: now() }),
+      'system:vitals': () => ({ cpuPercent: 37, memory: { usedBytes: 8e9, totalBytes: 16e9 }, disk: { freeBytes: 2e11, totalBytes: 5e11 }, battery: { percent: 81, charging: false }, loadAverage: 2.1, uptimeSeconds: 90000, host: 'mac', sampledAt: now() }),
+      'routines:list': () => routines,
+      'routines:create': (req) => {
+        const r = { id: `r${routines.length + 1}`, enabled: true, lastRunAt: null, lastStatus: null, createdAt: now(), prompt: '', ...(req as object), nextRunAt: (req as { at: string }).at };
+        routines.push(r);
+        return r;
+      },
+      'voice:voices': () => [{ name: 'Samantha', locale: 'en_US' }],
+      'voice:speak': () => ({ spoken: true }),
+      'voice:stop': () => undefined,
+      'window:quickAsk': () => undefined,
+      'shortcuts:list': () => [],
+      'challenges:list': () => [],
+      'daily:get': () => ({ settings: { standup: { enabled: true, time: '09:00', days: [1, 2, 3, 4, 5] }, wrapup: { enabled: true, time: '18:00', days: [1, 2, 3, 4, 5] } }, reports: [] }),
+      'shortcuts:automations': () => ({ paused: false }),
+      'chat:models': () => (settings.ai.provider === 'claude-code'
+        ? { provider: 'claude-code', defaultId: '', defaultLabel: 'Account default', source: 'builtin', options: [{ id: 'opus', label: 'Opus', description: 'Most capable' }, { id: 'sonnet', label: 'Sonnet', description: 'Fast and smart' }, { id: 'haiku', label: 'Haiku', description: 'Fastest' }] }
+        : { provider: 'anthropic', defaultId: 'claude-opus-5-5', defaultLabel: 'Claude Opus 5.5', source: 'account', options: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5', description: 'Most capable' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', description: 'Fast and smart' }] }),
+      'claude:activity': () => ({
+        jobs: [],
+        sessions: [
+          {
+            pid: 4242, sessionId: 's1', name: 'friday-dev', host: 'VS Code', project: 'friday', cwd: '/Users/me/friday', state: 'working', stateSource: 'claude', cpuPercent: 23, runningSeconds: 4000, childProcesses: 5,
+            tasks: [
+              { id: 't1', taskId: 'b1', kind: 'shell', title: 'Run the test suite in the background', detail: null, status: 'running', startedAt: new Date(Date.now() - 120000).toISOString(), endedAt: null, summary: null, lastOutputAt: new Date(Date.now() - 3000).toISOString(), outputBytes: 20480 },
+              { id: 't2', taskId: 'a1', kind: 'agent', title: 'Research Compose APIs', detail: 'web-fetch', status: 'running', startedAt: new Date(Date.now() - 60000).toISOString(), endedAt: null, summary: null, lastOutputAt: null, outputBytes: null },
+              { id: 't3', taskId: 'b0', kind: 'shell', title: 'Build release APK', detail: null, status: 'completed', startedAt: new Date(Date.now() - 600000).toISOString(), endedAt: new Date(Date.now() - 300000).toISOString(), summary: 'Background command "Build release APK" completed (exit code 0)', lastOutputAt: null, outputBytes: null },
+            ],
+          },
+        ],
+        limits: { observedAt: now(), status: 'allowed_warning', limitingWindow: 'five_hour', session: { usedPercent: 92, resetsAt: new Date(Date.now() + 90 * 60000).toISOString(), status: 'allowed_warning' }, weekly: { usedPercent: 31, resetsAt: new Date(Date.now() + 3 * 86400000).toISOString(), status: 'allowed' }, other: [], extraUsage: 'disabled' },
+      }),
+      'claude:checkLimits': () => ({ observedAt: now(), status: 'allowed', limitingWindow: 'five_hour', session: { usedPercent: 10, resetsAt: null, status: 'allowed' }, weekly: null, other: [], extraUsage: 'unknown' }),
     },
     emit(e) {
       listener?.(e);

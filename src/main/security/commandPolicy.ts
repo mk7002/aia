@@ -184,6 +184,37 @@ function assessByProgram(name: string, args: string[]): CommandAssessment {
   }
 }
 
+/** Absolute (or ~) path arguments that fall outside the authorized roots. */
+export function outsidePaths(args: string[], roots: string[]): string[] {
+  return args.filter((a) => {
+    const candidate = a.includes('=') && !a.startsWith('/') ? a.slice(a.indexOf('=') + 1) : a;
+    if (!candidate.startsWith('/') && !candidate.startsWith('~')) return false;
+    const abs = candidate.startsWith('~') ? candidate.replace(/^~/, process.env.HOME ?? '~') : candidate;
+    return !roots.some((r) => abs === r || abs.startsWith(r.endsWith('/') ? r : r + '/'));
+  });
+}
+
+/** Shells and interpreters evaluating inline code: what they do is the argument itself. */
+export function isShellOrEval(name: string, args: string[]): boolean {
+  if (SHELLS.has(name) || PROHIBITED.has(name)) return true;
+  const evalFlags = INTERPRETER_EVAL_FLAGS[name];
+  return !!evalFlags && has(args, ...evalFlags);
+}
+
+/**
+ * `php -l file.php`, `ruby -c file.rb`, `node --check file.js` only parse the file, and
+ * `--version` only prints it. Every other argument must be a plain file name (no extra flags,
+ * which could load or run other code).
+ */
+function isSyntaxCheck(name: string, args: string[]): boolean {
+  if (args.length === 1 && ['--version', '-v', '-V'].includes(args[0]!)) return true;
+  const check: Record<string, string[]> = { php: ['-l', '--syntax-check'], ruby: ['-c'], node: ['--check', '-c'] };
+  const flags = check[name];
+  if (!flags || !flags.includes(args[0] ?? '')) return false;
+  const files = args.slice(1);
+  return files.length > 0 && files.every((f) => !f.startsWith('-'));
+}
+
 export function assessCommand(program: string, args: string[], roots: string[]): CommandAssessment {
   const name = path.basename(program);
   if (!program || /[;&|`$<>(){}*?\n]/.test(program)) {
@@ -197,16 +228,12 @@ export function assessCommand(program: string, args: string[], roots: string[]):
   else if (NETWORK.has(name)) result = { risk: 'external', category: 'network', reason: `${name} transfers data over the network` };
   else if (DESTRUCTIVE.has(name)) result = { risk: 'destructive', category: 'terminal', reason: `${name} can delete data or change permissions` };
   else if (INTERPRETER_EVAL_FLAGS[name] && has(args, ...INTERPRETER_EVAL_FLAGS[name]!)) result = { risk: 'high', category: 'terminal', reason: `${name} evaluating inline code` };
+  else if (INTERPRETER_EVAL_FLAGS[name] && isSyntaxCheck(name, args)) result = { risk: 'execute', category: 'terminal', reason: `${name} syntax check or version (does not run the code)` };
   else if (INTERPRETER_EVAL_FLAGS[name]) result = { risk: 'high', category: 'terminal', reason: `${name} runs a script` };
   else result = assessByProgram(name === 'gradlew' || name === 'gradlew.bat' ? 'gradlew' : name, args);
 
   // Arguments that reference absolute paths outside the authorized roots raise the risk.
-  const outside = args.filter((a) => {
-    const candidate = a.includes('=') && !a.startsWith('/') ? a.slice(a.indexOf('=') + 1) : a;
-    if (!candidate.startsWith('/') && !candidate.startsWith('~')) return false;
-    const abs = candidate.startsWith('~') ? candidate.replace(/^~/, process.env.HOME ?? '~') : candidate;
-    return !roots.some((r) => abs === r || abs.startsWith(r.endsWith('/') ? r : r + '/'));
-  });
+  const outside = outsidePaths(args, roots);
   if (outside.length && (result.risk === 'execute' || result.risk === 'write' || result.risk === 'read')) {
     result = { risk: 'high', category: result.category, reason: `${result.reason}; references paths outside authorized directories (${outside.slice(0, 2).join(', ')})` };
   }

@@ -5,7 +5,7 @@
 ```
 ┌────────────────────────── Renderer (sandboxed, no Node) ──────────────────────────┐
 │ React 19 + Zustand + Tailwind v4                                                    │
-│ screens/  Chat · Dashboard · Projects · Tasks · Memory · Skills · Parity · Activity │
+│ screens/  Chat · Dashboard · Projects · Tasks · Memory · Skills · Usage · Activity │
 │ lib/api.ts → window.friday.invoke(channel, req)     window.friday.onEvent(listener) │
 └───────────────────────────────┬────────────────────────────────▲───────────────────┘
                                 │ contextBridge (preload)        │ AgentEvent stream
@@ -21,7 +21,6 @@
 │   ├─ brain/       BrainStore (Markdown) · MemoryService (index + retrieval)         │
 │   ├─ projects/    ProjectService · detection · file walker · toolchains             │
 │   ├─ skills/      SkillService · built-in skills                                    │
-│   ├─ parity/      symbol extraction · ParityService                                 │
 │   ├─ backup/      BackupService (tar.gz + manifest + SQLite backup API)             │
 │   ├─ credentials/ SafeStorageCredentialStore (Keychain-backed)                      │
 │   ├─ db/          better-sqlite3 · migrations · repositories                        │
@@ -82,7 +81,7 @@ Each tool declares: name, description, zod input and output schemas, permission 
 | `projects`, `project_files` | registered projects and file metadata (no file contents) |
 | `skills`, `skill_runs` | enablement, review hashes, run/failure counts |
 | `activity_logs` | redacted audit log (retention-pruned) |
-| `parity_reports`, `kv`, `schema_migrations` | parity results, small app state, migration history |
+| `kv`, `schema_migrations` | small app state, migration history |
 
 Decision: project knowledge is *not* duplicated into a separate `project_knowledge` table — it lives in `brain/projects/<slug>/KNOWLEDGE.md` and is indexed in `memories` (bullet entries) and `knowledge_chunks` (sections).
 

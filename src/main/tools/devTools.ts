@@ -47,11 +47,11 @@ function commandOutput(r: RunResult) {
     isError: r.exitCode !== 0,
     untrusted: true,
     untrustedSource: `command output (${path.basename(r.program)})`,
-    data: { exitCode: r.exitCode, timedOut: r.timedOut, cancelled: r.cancelled, durationMs: r.durationMs },
+    data: { exitCode: r.exitCode, timedOut: r.timedOut, cancelled: r.cancelled, durationMs: r.durationMs, stdout: r.stdout.slice(-20_000), stderr: r.stderr.slice(-4000) },
   };
 }
 
-const runOutput = z.object({ exitCode: z.number().nullable(), timedOut: z.boolean(), cancelled: z.boolean(), durationMs: z.number() });
+const runOutput = z.object({ exitCode: z.number().nullable(), timedOut: z.boolean(), cancelled: z.boolean(), durationMs: z.number(), stdout: z.string().optional(), stderr: z.string().optional() });
 
 export const runCommand = defineTool({
   name: 'run_command',
@@ -73,7 +73,7 @@ export const runCommand = defineTool({
   async assess(i, ctx) {
     const cwd = await resolveCwd(ctx, i.cwd);
     const a = assessCommand(i.program, i.args, ctx.services.pathGuard.getRoots());
-    return { risk: a.risk, category: a.category, reason: a.reason, summary: `$ ${[i.program, ...i.args].join(' ')}  (in ${cwd})` };
+    return { risk: a.risk, category: a.category, reason: a.reason, summary: `$ ${[i.program, ...i.args].join(' ')}  (in ${cwd})`, command: { program: i.program, args: i.args, cwd } };
   },
   async execute(i, ctx) {
     const cwd = await resolveCwd(ctx, i.cwd);

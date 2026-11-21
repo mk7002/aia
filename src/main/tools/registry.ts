@@ -5,7 +5,8 @@ import { redact, redactValue } from '../core/redact';
 import { nowIso, truncate } from '../core/util';
 import { decide } from '../security/permissions';
 import type { ToolSpec } from '../providers/types';
-import type { AnyTool, ApprovalRequester, Assessment, ToolContext } from './types';
+import type { AnyTool, ApprovalRequester, Assessment, RememberOption, ToolContext } from './types';
+import { describeRule, ruleCandidate } from '../security/commandRules';
 
 const MODEL_OUTPUT_LIMIT = 40_000;
 const STORED_OUTPUT_LIMIT = 20_000;
@@ -91,7 +92,25 @@ export class ToolRegistry {
     if (assessment.summary) summary = assessment.summary;
     const risk = maxRisk(tool.risk, assessment.risk);
     const category = assessment.category ?? tool.category;
-    const decision = decide({ category, risk, sensitive: assessment.sensitive, overwritesExisting: assessment.overwritesExisting, requireApproval: assessment.requireApproval }, ctx.services.settings().permissions);
+    let decision = decide({ category, risk, sensitive: assessment.sensitive, overwritesExisting: assessment.overwritesExisting, requireApproval: assessment.requireApproval }, ctx.services.settings().permissions);
+
+    // "Always allow" rules: only for elevated-risk ("high") commands. Destructive, publishing,
+    // sensitive-file and overwrite approvals are never remembered.
+    const cmd = assessment.command;
+    const rules = ctx.services.commandRules;
+    const rememberable = !!cmd && !!rules && decision.action === 'ask' && risk === 'high' && !assessment.sensitive && !assessment.overwritesExisting;
+    let remember: RememberOption | undefined;
+    if (rememberable) {
+      const roots = ctx.services.pathGuard.getRoots();
+      const rule = rules.find(cmd.program, cmd.args, cmd.cwd, roots);
+      if (rule) {
+        decision = { action: 'allow', reason: `Always allowed: ${describeRule(rule)}`, mandatory: false };
+        logger.info('permission', 'permission.rule', `${name} allowed by rule "${describeRule(rule)}" (${rule.folder})`, { summary }, ctx.taskId);
+      } else {
+        const candidate = ruleCandidate(cmd.program, cmd.args, cmd.cwd);
+        if (candidate) remember = { label: describeRule(candidate), save: () => void rules.add(candidate) };
+      }
+    }
 
     const needsTask = category !== 'fs.read' && category !== 'memory.read' && category !== 'agent';
     const taskId = needsTask ? ctx.ensureTask() : ctx.taskId;
@@ -118,8 +137,9 @@ export class ToolRegistry {
       let approved: boolean;
       try {
         approved = await requestApproval(
-          { taskId, conversationId: ctx.conversationId, tool: name, summary, reason: assessment.reason ? `${decision.reason} — ${assessment.reason}` : decision.reason, risk, input: { ...(redactValue(logged) as object), ...(assessment.preview ? { preview: truncate(assessment.preview, 12_000) } : {}) } },
+          { taskId, conversationId: ctx.conversationId, tool: name, summary, reason: assessment.reason ? `${decision.reason} — ${assessment.reason}` : decision.reason, risk, input: { ...(redactValue(logged) as object), ...(assessment.preview ? { preview: truncate(assessment.preview, 12_000) } : {}), ...(remember && cmd ? { alwaysAllow: redact(remember.label), alwaysAllowFolder: cmd.cwd } : {}) } },
           ctx.signal,
+          remember,
         );
       } catch (err) {
         if (isCancelled(err)) return finish('cancelled', 'Cancelled while waiting for approval.', { error: 'cancelled' });

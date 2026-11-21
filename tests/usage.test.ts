@@ -32,7 +32,7 @@ describe('token usage', () => {
     expect(s.daily.at(-1)!.calls).toBe(3);
     expect(s.daily.slice(0, 13).every((d) => d.calls === 0)).toBe(true);
     expect(s.byModel).toEqual([expect.objectContaining({ provider: 'anthropic', model: 'claude-opus-5-5', calls: 3 })]);
-    expect(s.byConversation.map((c) => [c.title, c.calls])).toEqual([['List my files', 2], ['Hello', 1]]);
+    expect(s.byConversation.map((c) => [c.title, c.calls])).toEqual([['First', 2], ['Second', 1]]);
     expect(t.app.usage.totalsSince(null, a.id)).toMatchObject({ inputTokens: 84, outputTokens: 34, calls: 2 });
     // The message itself carries the run's total too.
     expect(t.app.conversations.messages(a.id)[1]!.usage).toEqual({ inputTokens: 84, outputTokens: 34 });

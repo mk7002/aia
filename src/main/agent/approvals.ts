@@ -2,12 +2,14 @@ import type { AgentEvent, Approval } from '@shared/types';
 import { CancelledError, FridayError } from '../core/errors';
 import type { Logger } from '../core/logger';
 import type { TaskRepo } from '../db/repos';
+import type { RememberOption } from '../tools/types';
 
 interface Pending {
   approval: Approval;
   resolve: (approved: boolean) => void;
   reject: (err: unknown) => void;
   runId: string;
+  remember?: RememberOption;
 }
 
 /**
@@ -24,7 +26,7 @@ export class ApprovalService {
     private readonly emit: (e: AgentEvent) => void,
   ) {}
 
-  request(runId: string, req: Omit<Approval, 'id' | 'status' | 'createdAt' | 'resolvedAt'>, signal: AbortSignal): Promise<boolean> {
+  request(runId: string, req: Omit<Approval, 'id' | 'status' | 'createdAt' | 'resolvedAt'>, signal: AbortSignal, remember?: RememberOption): Promise<boolean> {
     if (signal.aborted) return Promise.reject(new CancelledError());
     const approval = this.tasks.createApproval(req);
     if (req.taskId) this.tasks.update(req.taskId, { status: 'awaiting_approval' });
@@ -46,6 +48,7 @@ export class ApprovalService {
       this.pending.set(approval.id, {
         approval,
         runId,
+        remember,
         resolve: (v) => {
           signal.removeEventListener('abort', onAbort);
           resolve(v);
@@ -55,7 +58,8 @@ export class ApprovalService {
     });
   }
 
-  resolve(id: string, approved: boolean): Approval {
+  /** `always`: also save the approval's "Always allow" rule (ignored if it had none). */
+  resolve(id: string, approved: boolean, always = false): Approval {
     const p = this.pending.get(id);
     if (!p) {
       const existing = this.tasks.getApproval(id);
@@ -65,6 +69,10 @@ export class ApprovalService {
     }
     this.pending.delete(id);
     const resolved = this.tasks.resolveApproval(id, approved ? 'approved' : 'denied');
+    if (approved && always && p.remember) {
+      p.remember.save();
+      this.logger.info('approval', 'approval.always', `Always allow: ${p.remember.label}`, { tool: resolved.tool }, resolved.taskId);
+    }
     if (resolved.taskId) {
       const task = this.tasks.get(resolved.taskId);
       if (task.status === 'awaiting_approval') this.tasks.update(resolved.taskId, { status: 'running' });

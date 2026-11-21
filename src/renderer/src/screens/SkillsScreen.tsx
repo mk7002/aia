@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ai } from '../lib/assistant';
 import { Plus, ShieldAlert, Sparkles } from 'lucide-react';
 import type { SkillDetail, SkillSummary } from '@shared/types';
 import { useApp } from '../state/store';
@@ -88,7 +89,7 @@ export function SkillsScreen() {
         </div>
         <div className="min-w-0 flex-1 overflow-y-auto p-8">
           {!detail ? (
-            <EmptyState icon={<Sparkles className="size-5" />} title="Select a skill">FRIDAY suggests matching skills automatically and loads one with load_skill when your request fits.</EmptyState>
+            <EmptyState icon={<Sparkles className="size-5" />} title="Select a skill">{ai()} suggests matching skills automatically and loads one with load_skill when your request fits.</EmptyState>
           ) : (
             <div className="mx-auto max-w-3xl space-y-4">
               <div className="flex items-start gap-4">
@@ -170,7 +171,7 @@ export function SkillsScreen() {
           </>
         }
       >
-        <p className="text-muted">“{reviewing?.name}” requests: {reviewing?.permissions.join(', ') || 'no declared permissions'}. FRIDAY still asks before each risky action the skill leads to.</p>
+        <p className="text-muted">“{reviewing?.name}” requests: {reviewing?.permissions.join(', ') || 'no declared permissions'}. {ai()} still asks before each risky action the skill leads to.</p>
       </Modal>
     </div>
   );

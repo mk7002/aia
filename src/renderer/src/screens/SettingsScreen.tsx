@@ -1,6 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ACCENT_PRESETS, ACCENT_SUGGESTIONS, accentPalette, normalizeHex } from '@shared/accent';
+import { applyAppearance } from '../lib/appearance';
+import { ai } from '../lib/assistant';
 import { CheckCircle2, FolderOpen, KeyRound, Plus, Trash2, XCircle } from 'lucide-react';
-import type { DataFolderInfo, DeepPartial, PermissionMode, Settings, ToolchainInfo } from '@shared/types';
+import type { CommandRule, DataFolderInfo, DeepPartial, PermissionMode, Settings, ToolchainInfo } from '@shared/types';
 import { useApp } from '../state/store';
 import { call, errorInfo } from '../lib/api';
 import { timeAgo } from '../lib/format';
@@ -11,6 +14,7 @@ const SECTIONS = [
   { id: 'memory', label: 'Memory' },
   { id: 'workspace', label: 'Workspace' },
   { id: 'permissions', label: 'Permissions' },
+  { id: 'experience', label: 'Experience' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'application', label: 'Application' },
 ];
@@ -83,6 +87,7 @@ export function SettingsScreen({ section }: { section?: string }) {
             {active === 'memory' && <MemorySection settings={settings} save={save} />}
             {active === 'workspace' && <WorkspaceSection settings={settings} save={save} />}
             {active === 'permissions' && <PermissionsSection settings={settings} save={save} />}
+            {active === 'experience' && <ExperienceSection settings={settings} save={save} />}
             {active === 'appearance' && <AppearanceSection settings={settings} save={save} />}
             {active === 'application' && <ApplicationSection />}
           </div>
@@ -114,7 +119,7 @@ function ConnectionChoice({ settings, save }: SectionProps) {
     </button>
   );
   return (
-    <Card title="How FRIDAY connects to Claude">
+    <Card title={`How ${ai()} connects to Claude`}>
       <div className="flex gap-3" role="radiogroup" aria-label="AI provider">
         {option('claude-code', 'Claude subscription (via Claude Code)', 'Use your Claude Pro/Max plan through the Claude Code app installed on this Mac. No API key. Counts toward your plan’s usage limits.')}
         {option('anthropic', 'Anthropic API key', 'Pay-as-you-go API billing from console.anthropic.com. Separate from a Claude subscription. Full control over model and limits.')}
@@ -195,12 +200,12 @@ function ClaudeCodeSection({ settings, save }: SectionProps) {
               {['low', 'medium', 'high', 'xhigh', 'max'].map((e) => <option key={e} value={e}>{e}</option>)}
             </Select>
           </Field>
-          <Toggle label="Web research (Claude Code WebSearch & WebFetch)" description="Lets FRIDAY search and fetch web pages through Claude Code. Off means FRIDAY has no internet access. Fetched pages are treated as untrusted." checked={settings.ai.webResearch} onChange={(v) => void save({ ai: { webResearch: v } })} />
+          <Toggle label="Web research (Claude Code WebSearch & WebFetch)" description={`Lets ${ai()} search and fetch web pages through Claude Code. Off means ${ai()} has no internet access. Fetched pages are treated as untrusted.`} checked={settings.ai.webResearch} onChange={(v) => void save({ ai: { webResearch: v } })} />
           <div className="rounded-lg border border-line bg-surface-2 p-3 text-[0.84em] text-muted">
             <p className="mb-1 font-medium text-fg">How this works</p>
             <ul className="list-disc space-y-0.5 pl-5">
-              <li>FRIDAY runs <span className="font-mono">claude -p</span> with all of Claude Code’s own tools switched off. Its only tools are FRIDAY’s, through a private connection on this Mac protected by a one-time token.</li>
-              <li>Every action still goes through FRIDAY’s permission checks, approvals and activity log.</li>
+              <li>{ai()} runs <span className="font-mono">claude -p</span> with all of Claude Code’s own tools switched off. Its only tools are {ai()}’s, through a private connection on this Mac protected by a one-time token.</li>
+              <li>Every action still goes through {ai()}’s permission checks, approvals and activity log.</li>
               <li>Your API key (if any) is never passed to Claude Code, so usage counts against your subscription.</li>
               <li>Plans have usage limits shared with claude.ai; long build/fix loops can reach them.</li>
             </ul>
@@ -318,7 +323,7 @@ function ApiKeySection({ settings, save }: SectionProps) {
             <NumberField label="Retry limit" hint="Bounded retries for 429/5xx/network errors" value={settings.ai.maxRetries} min={0} max={5} onCommit={(v) => void save({ ai: { maxRetries: v } })} />
           </div>
           <Toggle label="Refusal fallback" description="If Claude declines a request for safety reasons, let the API retry on a fallback model automatically (Anthropic server-side fallback; supported models only)." checked={settings.ai.refusalFallback} onChange={(v) => void save({ ai: { refusalFallback: v } })} />
-          <Toggle label="Web research (Anthropic web search & fetch)" description="Lets FRIDAY search the web through the Claude API. Billed per search by Anthropic. Fetched pages are treated as untrusted data. Off means FRIDAY has no internet access." checked={settings.ai.webResearch} onChange={(v) => void save({ ai: { webResearch: v } })} />
+          <Toggle label="Web research (Anthropic web search & fetch)" description={`Lets ${ai()} search the web through the Claude API. Billed per search by Anthropic. Fetched pages are treated as untrusted data. Off means ${ai()} has no internet access.`} checked={settings.ai.webResearch} onChange={(v) => void save({ ai: { webResearch: v } })} />
         </div>
       </Card>
     </>
@@ -329,7 +334,7 @@ function MemorySection({ settings, save }: SectionProps) {
   return (
     <>
       <Card title="Memory behaviour">
-        <Toggle label="Automatic memory updates" description="Record task history in daily notes and allow FRIDAY to save project discoveries without asking. When off, every memory write requires approval." checked={settings.memory.autoSave} onChange={(v) => void save({ memory: { autoSave: v } })} />
+        <Toggle label="Automatic memory updates" description={`Record task history in daily notes and allow ${ai()} to save project discoveries without asking. When off, every memory write requires approval.`} checked={settings.memory.autoSave} onChange={(v) => void save({ memory: { autoSave: v } })} />
         <div className="mt-4 grid grid-cols-3 gap-4">
           <NumberField label="Retrieved items per request" value={settings.memory.retrievalLimit} min={0} max={50} onCommit={(v) => void save({ memory: { retrievalLimit: v } })} />
           <NumberField label="Retrieval token budget" value={settings.memory.retrievalTokenBudget} min={0} max={50000} onCommit={(v) => void save({ memory: { retrievalTokenBudget: v } })} />
@@ -499,13 +504,144 @@ function PermissionsSection({ settings, save }: SectionProps) {
           <ModeSelect label="Git commits" hint="Pushes always require approval" value={p.gitWrite} onChange={(v) => void save({ permissions: { gitWrite: v } })} />
         </div>
       </Card>
+      <AlwaysAllowedCard />
       <Card title="Agent limits">
         <div className="grid grid-cols-2 gap-4">
           <NumberField label="Max model iterations per request" value={settings.agent.maxIterations} min={1} max={200} onCommit={(v) => void save({ agent: { maxIterations: v } })} />
           <NumberField label="Task timeout" value={settings.agent.taskTimeoutMs} min={10000} max={86400000} scale={60000} suffix="min" onCommit={(v) => void save({ agent: { taskTimeoutMs: v } })} />
           <NumberField label="Command timeout" value={settings.agent.commandTimeoutMs} min={1000} max={14400000} scale={1000} suffix="s" onCommit={(v) => void save({ agent: { commandTimeoutMs: v } })} />
-          <NumberField label="Identical-call retry limit" hint="Stops FRIDAY repeating a failing command unchanged" value={settings.agent.maxToolRetries} min={0} max={10} onCommit={(v) => void save({ agent: { maxToolRetries: v } })} />
+          <NumberField label="Identical-call retry limit" hint={`Stops ${ai()} repeating a failing command unchanged`} value={settings.agent.maxToolRetries} min={0} max={10} onCommit={(v) => void save({ agent: { maxToolRetries: v } })} />
         </div>
+      </Card>
+    </>
+  );
+}
+
+/** Commands the user picked "Always allow" for on an approval card. */
+function AlwaysAllowedCard() {
+  const { toast } = useApp();
+  const [rules, setRules] = useState<CommandRule[] | null>(null);
+  useEffect(() => {
+    void call('permissions:rules', {}).then(setRules).catch(() => setRules([]));
+  }, []);
+  const remove = (id: string) =>
+    call('permissions:rules', { remove: id })
+      .then(setRules)
+      .catch((e) => toast(errorInfo(e).message, 'error'));
+  return (
+    <Card title="Always allowed commands">
+      {!rules?.length ? (
+        <p className="text-[0.84em] text-muted">
+          None yet. When {ai()} asks to run a command, press <span className="text-fg">Always allow</span> to stop being asked for it in that folder. Deleting, pushing and publishing always ask.
+        </p>
+      ) : (
+        <ul className="divide-y divide-line" data-testid="always-allowed">
+          {rules.map((r) => (
+            <li key={r.id} className="flex items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-[0.86em] text-fg">
+                  {[r.program, ...r.args].join(' ')}
+                  {r.exact ? '' : ' …'}
+                </p>
+                <p className="truncate text-[0.76em] text-faint">in {r.folder.replace(/^\/Users\/[^/]+/, '~')} and subfolders</p>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => void remove(r.id)} aria-label={`Stop allowing ${r.program} ${r.args.join(' ')}`}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+const SHORTCUTS: Array<[string, string]> = [
+  ['Alt+Space', '⌥ Space'],
+  ['CommandOrControl+Shift+Space', '⌘ ⇧ Space'],
+  ['CommandOrControl+Alt+F', '⌘ ⌥ F'],
+  ['', 'Off'],
+];
+
+function ExperienceSection({ settings, save }: SectionProps) {
+  const { toast, info } = useApp();
+  const x = settings.experience;
+  const [voices, setVoices] = useState<Array<{ name: string; locale: string }>>([]);
+  const [addressAs, setAddressAs] = useState(x.addressAs);
+  const name = info?.chip.name ?? 'FRIDAY';
+  useEffect(() => {
+    void call('voice:voices').then(setVoices).catch(() => setVoices([]));
+  }, []);
+  return (
+    <>
+      <Card title="Personal touch">
+        <Field label="How should I address you?" hint={`Used in greetings: “Good evening${addressAs ? `, ${addressAs}` : ''}.”`}>
+          <Input value={addressAs} placeholder="e.g. Milind, boss, sir" onChange={(e) => setAddressAs(e.target.value)} onBlur={() => addressAs !== x.addressAs && void save({ experience: { addressAs } })} />
+        </Field>
+      </Card>
+      <Card title="Motion">
+        <div className="flex gap-2" role="radiogroup" aria-label="Animations">
+          {([
+            ['full', 'Full HUD', 'Ambient particles, transitions, animated core'],
+            ['reduced', 'Reduced', 'State changes only, no ambient motion'],
+            ['off', 'Off', 'No animation'],
+          ] as const).map(([id, title, body]) => (
+            <button type="button" role="radio" aria-checked={x.animations === id} key={id} onClick={() => void save({ experience: { animations: id } })} className={cx('flex-1 rounded-xl border p-3 text-left', x.animations === id ? 'border-accent soft-accent' : 'border-line hover:border-line-strong')}>
+              <span className="block text-[0.92em] font-medium text-fg">{title}</span>
+              <span className="text-[0.8em] text-muted">{body}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-[0.8em] text-faint">macOS “Reduce motion” (Accessibility) is always respected.</p>
+        <div className="mt-3">
+          <Toggle label="Boot sequence" description="Show the chip start-up sequence once per session and when loading another chip." checked={x.bootSequence} onChange={(v) => void save({ experience: { bootSequence: v } })} />
+        </div>
+      </Card>
+      <Card title="Voice">
+        <Toggle label={`${name} speaks replies`} description="Uses the built-in macOS voices — offline, private, no tokens. Code and tables are shown, not read aloud. A new request stops speech." checked={x.voice.enabled} onChange={(v) => void save({ experience: { voice: { enabled: v } } })} />
+        <div className="mt-3 grid grid-cols-[1fr_200px] gap-4">
+          <Field label="Voice">
+            <Select value={x.voice.voice} onChange={(e) => void save({ experience: { voice: { voice: e.target.value } } })}>
+              <option value="">System default</option>
+              {voices.map((v) => (
+                <option key={`${v.name}-${v.locale}`} value={v.name}>
+                  {v.name} ({v.locale})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label={`Speed · ${x.voice.rate} wpm`}>
+            <input type="range" min={120} max={300} step={10} value={x.voice.rate} onChange={(e) => void save({ experience: { voice: { rate: Number(e.target.value) } } })} className="mt-3 w-full accent-[var(--accent)]" aria-label="Voice speed" />
+          </Field>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <Button size="sm" onClick={async () => {
+            try {
+              await call('voice:speak', { text: `Hello${x.addressAs ? `, ${x.addressAs}` : ''}. ${name} online. All systems nominal.` });
+            } catch (e) {
+              toast(errorInfo(e).message, 'error');
+            }
+          }}>Test voice</Button>
+          <Button size="sm" variant="ghost" onClick={() => void call('voice:stop')}>Stop</Button>
+        </div>
+        <p className="mt-3 rounded-lg border border-line bg-surface-2 p-3 text-[0.82em] text-muted">
+          <span className="font-medium text-fg">Talking to {name}:</span> press the 🌐/fn key twice (macOS Dictation) in the message box or Quick Ask and speak. It works offline on Apple silicon and needs no extra permissions.
+        </p>
+      </Card>
+      <Card title="Quick Ask HUD">
+        <p className="mb-3 text-[0.86em] text-muted">A floating panel you can summon over any app to ask {name} something without switching windows.</p>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Quick Ask shortcut">
+          {SHORTCUTS.map(([acc, label]) => (
+            <button type="button" role="radio" aria-checked={x.quickAskShortcut === acc} key={label} onClick={() => void save({ experience: { quickAskShortcut: acc } })} className={cx('rounded-lg border px-3 py-1.5 text-[0.86em]', x.quickAskShortcut === acc ? 'border-accent soft-accent text-fg' : 'border-line text-muted')}>
+              {label}
+            </button>
+          ))}
+          <Button size="sm" className="ml-auto" onClick={() => void call('window:quickAsk', { show: true })}>Open now</Button>
+        </div>
+        <p className="mt-2 text-[0.8em] text-faint">If another app already uses the shortcut, it is listed in Activity — pick a different one.</p>
+      </Card>
+      <Card title="Notifications">
+        <Toggle label="Notify me when I’m in another app" description="Approvals needed, tasks finished or failed, reminders and routines." checked={x.notifications} onChange={(v) => void save({ experience: { notifications: v } })} />
       </Card>
     </>
   );
@@ -530,21 +666,89 @@ function AppearanceSection({ settings, save }: SectionProps) {
           </Select>
         </Field>
       </div>
-      <div className="mt-4">
-        <p className="mb-1.5 text-[0.86em] font-medium text-muted">Accent</p>
-        <div className="flex gap-2">
-          {(['cyan', 'blue', 'violet'] as const).map((c) => (
-            <button type="button" key={c} onClick={() => void save({ appearance: { accent: c } })} aria-pressed={a.accent === c} className={cx('flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[0.86em] capitalize', a.accent === c ? 'border-accent text-fg' : 'border-line text-muted')}>
-              <span className="size-3 rounded-full" style={{ background: { cyan: '#22d3ee', blue: '#60a5fa', violet: '#a78bfa' }[c] }} />
-              {c}
-            </button>
-          ))}
-        </div>
-      </div>
+      <AccentPicker settings={settings} save={save} />
       <div className="mt-4">
         <Toggle label="Collapse sidebar" checked={a.sidebarCollapsed} onChange={(v) => void save({ appearance: { sidebarCollapsed: v } })} />
       </div>
     </Card>
+  );
+}
+
+function AccentPicker({ settings, save }: SectionProps) {
+  const a = settings.appearance;
+  const [draft, setDraft] = useState(a.customAccent);
+  const [hexText, setHexText] = useState(a.customAccent);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    setDraft(a.customAccent);
+    setHexText(a.customAccent);
+  }, [a.customAccent]);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  // Preview instantly while dragging; save once the colour settles.
+  const pick = (hex: string) => {
+    const v = normalizeHex(hex);
+    if (!v) return;
+    setDraft(v);
+    setHexText(v);
+    applyAppearance({ ...a, accent: 'custom', customAccent: v });
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save({ appearance: { accent: 'custom', customAccent: v } }), 250);
+  };
+  const custom = a.accent === 'custom';
+  const palette = accentPalette(draft, a.theme);
+
+  return (
+    <div className="mt-4">
+      <p className="mb-1.5 text-[0.86em] font-medium text-muted">Accent</p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Accent colour">
+        {(['cyan', 'blue', 'violet'] as const).map((c) => (
+          <button type="button" role="radio" key={c} onClick={() => void save({ appearance: { accent: c } })} aria-checked={a.accent === c} className={cx('flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[0.86em] capitalize', a.accent === c ? 'border-accent text-fg' : 'border-line text-muted')}>
+            <span className="size-3 rounded-full" style={{ background: ACCENT_PRESETS[c] }} />
+            {c}
+          </button>
+        ))}
+        <button type="button" role="radio" aria-checked={custom} onClick={() => pick(draft)} className={cx('flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[0.86em]', custom ? 'border-accent text-fg' : 'border-line text-muted')}>
+          <span className="size-3 rounded-full" style={{ background: `conic-gradient(#f43f5e, #f59e0b, #84cc16, #10b981, #22d3ee, #6366f1, #ec4899, #f43f5e)` }} />
+          Custom
+        </button>
+      </div>
+      {custom && (
+        <div className="mt-3 rounded-xl border border-line bg-surface-2/60 p-3" data-testid="custom-accent">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="relative size-9 cursor-pointer overflow-hidden rounded-lg border border-line-strong" style={{ background: draft }} title="Pick any colour">
+              <input type="color" value={draft} onChange={(e) => pick(e.target.value)} aria-label="Pick a custom colour" className="absolute inset-0 size-full cursor-pointer opacity-0" />
+            </label>
+            <input
+              value={hexText}
+              onChange={(e) => {
+                setHexText(e.target.value);
+                if (/^#?[0-9a-fA-F]{6}$/.test(e.target.value.trim())) pick(e.target.value);
+              }}
+              onBlur={() => (normalizeHex(hexText) ? pick(hexText) : setHexText(draft))}
+              onKeyDown={(e) => e.key === 'Enter' && (normalizeHex(hexText) ? pick(hexText) : setHexText(draft))}
+              aria-label="Custom colour hex"
+              spellCheck={false}
+              maxLength={7}
+              className="h-9 w-28 rounded-lg border border-line bg-surface px-2.5 font-mono text-[0.86em] uppercase text-fg focus:border-accent focus:outline-none"
+            />
+            <div className="flex flex-wrap gap-1.5" aria-label="Suggested colours">
+              {ACCENT_SUGGESTIONS.map((c) => (
+                <button key={c} type="button" onClick={() => pick(c)} aria-label={`Use ${c}`} className={cx('size-6 rounded-full ring-offset-2 ring-offset-surface-2', draft === c && 'ring-2 ring-fg')} style={{ background: c }} />
+              ))}
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-[0.84em]">
+            <span className="rounded-lg px-3 py-1.5 font-medium" style={{ background: palette.accent, color: palette.contrast }}>Button</span>
+            <span className="font-medium" style={{ color: palette.accent }}>Link text</span>
+            <span className="h-2 w-24 rounded-full" style={{ background: `linear-gradient(90deg, ${palette.accent}, ${palette.accent2})` }} />
+            <span className="text-faint">
+              {palette.adjusted ? `Shown ${a.theme === 'dark' ? 'lighter' : 'darker'} (${palette.accent.toUpperCase()}) so text stays readable on the ${a.theme} theme.` : 'Readable on this theme as is.'}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ACCENT_PRESETS } from '@shared/accent';
 import { Copy, Cpu, FolderOpen, FolderPlus, Pencil, Plus, Power, Trash2, Upload } from 'lucide-react';
 import type { ChipInfo } from '@shared/types';
 import { useApp } from '../state/store';
@@ -6,10 +7,10 @@ import { call, errorInfo } from '../lib/api';
 import { dateTime, timeAgo } from '../lib/format';
 import { Badge, Button, cx, EmptyState, Field, Input, Modal, PageHeader, Spinner, Textarea, Toggle } from '../components/ui';
 
-const ACCENT_HEX: Record<string, string> = { cyan: '#22d3ee', blue: '#60a5fa', violet: '#a78bfa' };
+const ACCENT_HEX: Record<string, string> = ACCENT_PRESETS;
 
-function ChipAvatar({ chip, size = 'md' }: { chip: Pick<ChipInfo, 'name' | 'accent'>; size?: 'md' | 'lg' }) {
-  const color = ACCENT_HEX[chip.accent ?? 'cyan'] ?? ACCENT_HEX.cyan;
+function ChipAvatar({ chip, size = 'md' }: { chip: Pick<ChipInfo, 'name' | 'accent'> & { accentColor?: string | null }; size?: 'md' | 'lg' }) {
+  const color = chip.accentColor ?? ACCENT_HEX[chip.accent ?? 'cyan'] ?? ACCENT_HEX.cyan;
   return (
     <div
       className={cx('grid shrink-0 place-items-center rounded-xl border bg-surface-2 font-bold', size === 'lg' ? 'size-14 text-[1.5em]' : 'size-11 text-[1.15em]')}

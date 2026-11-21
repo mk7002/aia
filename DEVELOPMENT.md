@@ -61,7 +61,6 @@ src/
 │   ├── brain/         brainStore.ts · memoryService.ts · memoryFile.ts · templates.ts
 │   ├── projects/      projectService.ts · detect.ts · fileWalker.ts · toolchains.ts
 │   ├── skills/        skillService.ts · builtinSkills.ts
-│   ├── parity/        extract.ts · parityService.ts
 │   ├── backup/        backupService.ts
 │   ├── credentials/   credentialStore.ts
 │   ├── db/            database.ts · migrations.ts · repos.ts
@@ -96,6 +95,7 @@ Append to `MIGRATIONS` in `src/main/db/migrations.ts` with the next version. Nev
 - `tests/security.test.ts` — path traversal, symlink escapes, internal dir protection, forbidden dirs, sensitive files, command classification, permission matrix, process timeouts/cancellation/env sanitisation.
 - `tests/tools.test.ts` — registry validation, file tools, overwrite/delete approvals, redaction + untrusted wrapping, search with ignores, terminal permissions/timeouts/cancellation, project creation safeguards, memory tool approvals.
 - `tests/agent.test.ts` — full engine with a scripted Claude: chat, no-key operation, memory across restart, selective retrieval, project creation → failing test → fix → passing test with an accurate report, approvals, cancellation, iteration/retry limits, error retry, stream re-issue, prompt injection.
-- `tests/backup.test.ts`, `tests/parity.test.ts` — backup/restore across installations without secrets, tamper/traversal/newer-schema rejection; symbol extraction and parity statuses; skills gating.
+- `tests/backup.test.ts` — backup/restore across installations without secrets, tamper/traversal/newer-schema rejection.
+- `tests/skills.test.ts` — built-in skills (everyday + coding), matching, gating of elevated user skills, retirement of removed built-ins.
 - `tests/ui/app.test.tsx` — React Testing Library: navigation, chat streaming states, approvals, stop, error display, settings persistence, task cancel.
 - `e2e/app.spec.ts` — launches the built app: first-run initialization without a key, renderer isolation, IPC validation, navigation, appearance, chat error, memory persistence across app restarts.

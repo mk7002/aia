@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { DailyScreen } from './screens/DailyScreen';
+import { applyAppearance } from './lib/appearance';
 import { CheckCircle2, Info, XCircle } from 'lucide-react';
 import { useApp } from './state/store';
 import { errorInfo } from './lib/api';
@@ -11,10 +13,15 @@ import { TasksScreen } from './screens/TasksScreen';
 import { MemoryScreen } from './screens/MemoryScreen';
 import { SkillsScreen } from './screens/SkillsScreen';
 import { ActivityScreen } from './screens/ActivityScreen';
-import { ParityScreen } from './screens/ParityScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ChipsScreen } from './screens/ChipsScreen';
 import { UsageScreen } from './screens/UsageScreen';
+import { RoutinesScreen } from './screens/RoutinesScreen';
+import { Backdrop } from './components/hud/Backdrop';
+import { BootSequence } from './components/hud/BootSequence';
+import { CommandPalette } from './components/CommandPalette';
+import { ShortcutsScreen } from './screens/ShortcutsScreen';
+import { ChallengesScreen } from './screens/ChallengesScreen';
 import type { FridayErrorInfo } from '@shared/types';
 
 function Toasts() {
@@ -32,7 +39,7 @@ function Toasts() {
 }
 
 export function App() {
-  const { route, settings, bootstrap, handleEvent, newConversation, stop, live } = useApp();
+  const { route, settings, bootstrap, handleEvent, newConversation, stop, live, setPaletteOpen, paletteOpen } = useApp();
   const [error, setError] = useState<FridayErrorInfo | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -48,16 +55,18 @@ export function App() {
   useEffect(() => {
     if (!settings) return;
     const root = document.documentElement;
-    root.dataset.theme = settings.appearance.theme;
-    root.dataset.accent = settings.appearance.accent;
-    root.dataset.font = settings.appearance.fontSize;
+    applyAppearance(settings.appearance, root);
+    root.dataset.motion = settings.experience.animations;
   }, [settings]);
 
   // Keyboard shortcuts: ⌘N new conversation, ⌘. stop all work.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey) return;
-      if (e.key === 'n') {
+      if (e.key === 'k') {
+        e.preventDefault();
+        setPaletteOpen(!paletteOpen);
+      } else if (e.key === 'n') {
         e.preventDefault();
         void newConversation();
       } else if (e.key === '.') {
@@ -67,7 +76,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [newConversation, stop, live]);
+  }, [newConversation, stop, live, setPaletteOpen, paletteOpen]);
 
   if (error) {
     return (
@@ -89,22 +98,28 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full">
+    <div className="relative flex h-full">
+      {settings?.experience.animations === 'full' && <Backdrop />}
       <Sidebar />
-      <main className="min-w-0 flex-1 bg-bg">
+      <main key={route.name} className="anim-route relative z-10 min-w-0 flex-1">
         {route.name === 'chat' && <ChatScreen conversationId={route.conversationId} />}
         {route.name === 'dashboard' && <DashboardScreen />}
         {route.name === 'chips' && <ChipsScreen />}
         {route.name === 'usage' && <UsageScreen />}
+        {route.name === 'challenges' && <ChallengesScreen challengeId={route.challengeId} />}
+        {route.name === 'daily' && <DailyScreen reportId={route.reportId} />}
+        {route.name === 'shortcuts' && <ShortcutsScreen shortcutId={route.shortcutId} autoRun={route.run} />}
+        {route.name === 'routines' && <RoutinesScreen />}
         {route.name === 'projects' && <ProjectsScreen projectId={route.projectId} />}
         {route.name === 'tasks' && <TasksScreen taskId={route.taskId} />}
         {route.name === 'memory' && <MemoryScreen />}
         {route.name === 'skills' && <SkillsScreen />}
         {route.name === 'activity' && <ActivityScreen />}
-        {route.name === 'parity' && <ParityScreen />}
         {route.name === 'settings' && <SettingsScreen section={route.section} />}
       </main>
       <Toasts />
+      <CommandPalette />
+      <BootSequence />
     </div>
   );
 }

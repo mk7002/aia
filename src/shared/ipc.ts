@@ -1,16 +1,26 @@
 // IPC contract between renderer (via preload) and main process.
 // Every channel is listed here; the preload exposes only these.
+import type { ChatModels } from './models';
+import type { DailyKind, DailyReport, DailySchedule, DailySettings } from './daily';
+import type { Shortcut, ShortcutDraft, ShortcutRun } from './shortcuts';
+import type { Challenge, ChallengeDraft } from './challenges';
 import type {
+  SyncStatus,
+  ClaudeActivity,
+  ClaudeLimits,
   ActivityLog,
   ActivityQuery,
   AgentEvent,
   AppInfo,
   Approval,
+  CommandRule,
   AutoBackupStatus,
   DataFolderInfo,
   BackupValidation,
   BrainFile,
   ChipInfo,
+  ImportPreview,
+  ImportResult,
   Conversation,
   DashboardData,
   DeepPartial,
@@ -19,7 +29,6 @@ import type {
   MemoryKind,
   MemorySaveResult,
   Message,
-  ParityReport,
   Project,
   ProjectDetail,
   ProviderStatus,
@@ -30,6 +39,10 @@ import type {
   Task,
   TaskDetail,
   ToolchainInfo,
+  Briefing,
+  Schedule,
+  ScheduleRepeat,
+  SystemVitals,
   TokenTotals,
   UsageSummary,
 } from './types';
@@ -44,6 +57,19 @@ export interface IpcContract {
   'app:openExternal': { req: { url: string }; res: void };
   'app:diagnostics': { req: void; res: string };
   'usage:summary': { req: void; res: UsageSummary };
+  'system:vitals': { req: void; res: SystemVitals };
+  'briefing:get': { req: void; res: Briefing };
+  'voice:speak': { req: { text: string }; res: { spoken: boolean } };
+  'voice:stop': { req: void; res: void };
+  'voice:voices': { req: void; res: Array<{ name: string; locale: string }> };
+  'routines:list': { req: void; res: Schedule[] };
+  'routines:create': { req: { kind: 'reminder' | 'prompt'; title: string; prompt?: string; at: string; repeat: ScheduleRepeat }; res: Schedule };
+  'routines:setEnabled': { req: { id: string; enabled: boolean }; res: Schedule };
+  'routines:delete': { req: { id: string }; res: void };
+  'window:quickAsk': { req: { show?: boolean }; res: void };
+  'window:showMain': { req: { conversationId?: string }; res: void };
+  'banner:click': { req: { id: string }; res: void };
+  'banner:close': { req: { id: string }; res: void };
   'usage:conversation': { req: { conversationId: string }; res: TokenTotals };
 
   'settings:get': { req: void; res: Settings };
@@ -62,16 +88,20 @@ export interface IpcContract {
   'chat:getMessages': { req: { conversationId: string }; res: Message[] };
   'chat:createConversation': { req: { title?: string; projectId?: string | null }; res: Conversation };
   'chat:renameConversation': { req: { id: string; title: string }; res: Conversation };
+  'chat:suggestTitle': { req: { id: string }; res: { title: string } };
   'chat:setProject': { req: { id: string; projectId: string | null }; res: Conversation };
+  'chat:setModel': { req: { id: string; model: string | null }; res: Conversation };
+  'chat:models': { req: void; res: ChatModels };
   'chat:deleteConversation': { req: { id: string }; res: void };
   'chat:exportConversation': { req: { id: string; format: 'markdown' | 'json' }; res: { path: string } };
-  'chat:send': { req: { conversationId: string; text: string; projectId?: string | null; attachments?: string[] }; res: { runId: string } };
+  'chat:send': { req: { conversationId: string; text: string; projectId?: string | null; attachments?: string[]; skillIds?: string[] }; res: { runId: string } };
   'chat:retry': { req: { conversationId: string }; res: { runId: string } };
   'chat:stop': { req: { runId?: string }; res: void };
   'chat:searchMessages': { req: { query: string; limit?: number }; res: KnowledgeHit[] };
 
   'approval:list': { req: { status?: 'pending' }; res: Approval[] };
-  'approval:resolve': { req: { id: string; approved: boolean }; res: Approval };
+  'approval:resolve': { req: { id: string; approved: boolean; always?: boolean }; res: Approval };
+  'permissions:rules': { req: { remove?: string }; res: CommandRule[] };
 
   'tasks:list': { req: { status?: string; limit?: number; offset?: number }; res: Task[] };
   'tasks:get': { req: { id: string }; res: TaskDetail };
@@ -87,6 +117,48 @@ export interface IpcContract {
   'memory:writeFile': { req: { path: string; content: string }; res: BrainFile };
   'memory:consolidate': { req: void; res: { summary: string; taskId: string | null } };
   'memory:reindex': { req: void; res: { indexed: number } };
+  'memory:approve': { req: { id: string }; res: MemoryEntry };
+  'import:selectSource': { req: { source: 'claude.ai' | 'claude-code' }; res: string | null };
+  'import:preview': { req: { source: 'claude.ai' | 'claude-code'; path: string }; res: ImportPreview };
+  'import:run': { req: { source: 'claude.ai' | 'claude-code'; path: string; conversations: boolean; knowledge: boolean }; res: ImportResult };
+  'import:status': { req: void; res: { pendingDistill: number; running: boolean; imported: number } };
+  'import:distill': { req: { limit: number }; res: { started: boolean } };
+  'import:cancel': { req: void; res: void };
+  'sync:status': { req: void; res: SyncStatus };
+  'claude:activity': { req: void; res: ClaudeActivity };
+  'challenges:list': { req: { includeArchived?: boolean }; res: Challenge[] };
+  'challenges:save': { req: { id?: string; challenge: ChallengeDraft }; res: Challenge };
+  'challenges:delete': { req: { id: string }; res: void };
+  'challenges:archive': { req: { id: string; archived: boolean }; res: Challenge };
+  'challenges:duplicate': { req: { id: string }; res: Challenge };
+  'challenges:checkIn': { req: { id: string; day: string; status: 'done' | 'failed' | 'skipped' | null; value?: number | null; note?: string }; res: Challenge };
+  'challenges:addValue': { req: { id: string; day: string; amount: number }; res: Challenge };
+  'challenges:plan': { req: { goal: string }; res: ChallengeDraft[] };
+  'challenges:coach': { req: { id?: string }; res: { conversationId: string } };
+  'shortcuts:list': { req: void; res: Shortcut[] };
+  'shortcuts:save': { req: { id?: string; shortcut: ShortcutDraft }; res: Shortcut };
+  'shortcuts:delete': { req: { id: string }; res: void };
+  'shortcuts:trust': { req: { id: string }; res: Shortcut };
+  'shortcuts:pin': { req: { id: string; pinned: boolean }; res: Shortcut };
+  'shortcuts:move': { req: { id: string; folder: string }; res: Shortcut };
+  'shortcuts:folders': { req: void; res: string[] };
+  'daily:get': { req: { limit?: number } | void; res: { settings: DailySettings; reports: DailyReport[] } };
+  'daily:generate': { req: { kind: DailyKind }; res: DailyReport };
+  'daily:settings': { req: { standup?: Partial<DailySchedule>; wrapup?: Partial<DailySchedule> }; res: DailySettings };
+  'daily:answer': { req: { id: string; text: string }; res: DailyReport };
+  'shortcuts:automations': { req: { paused?: boolean } | void; res: { paused: boolean } };
+  'shortcuts:createFolder': { req: { folder: string }; res: string[] };
+  'shortcuts:renameFolder': { req: { from: string; to: string }; res: string[] };
+  'shortcuts:deleteFolder': { req: { folder: string }; res: string[] };
+  'shortcuts:run': { req: { id: string; inputs?: Record<string, string> }; res: ShortcutRun };
+  'shortcuts:cancel': { req: { runId: string }; res: void };
+  'shortcuts:runs': { req: { shortcutId?: string }; res: ShortcutRun[] };
+  'shortcuts:branches': { req: { folder: string }; res: string[] };
+  'shortcuts:pickFolder': { req: { defaultPath?: string } | void; res: string | null };
+  'shortcuts:reveal': { req: { path: string }; res: void };
+  'shortcuts:draft': { req: { description: string }; res: ShortcutDraft };
+  'claude:checkLimits': { req: void; res: ClaudeLimits };
+  'sync:run': { req: { source: 'claude.ai' | 'claude-code' | 'all' }; res: SyncStatus };
 
   'backup:create': { req: { scope: 'full' | 'memory' }; res: { path: string; bytes: number } };
   'backup:validate': { req: { path: string }; res: BackupValidation };
@@ -119,10 +191,6 @@ export interface IpcContract {
   'chips:import': { req: { archive: string; name?: string }; res: ChipInfo };
   'chips:remove': { req: { path: string }; res: void };
 
-  'parity:run': { req: { androidPath: string; iosPath: string }; res: ParityReport };
-  'parity:export': { req: { reportId: string; format: 'markdown' | 'json' | 'csv' }; res: { path: string } };
-  'parity:list': { req: void; res: Array<Pick<ParityReport, 'id' | 'androidPath' | 'iosPath' | 'createdAt'>> };
-  'parity:get': { req: { id: string }; res: ParityReport };
 }
 
 export type IpcChannel = keyof IpcContract;
@@ -130,21 +198,24 @@ export type IpcRequest<C extends IpcChannel> = IpcContract[C]['req'];
 export type IpcResponse<C extends IpcChannel> = IpcContract[C]['res'];
 
 export const IPC_CHANNELS = [
-  'app:info', 'app:dashboard', 'app:toolchains', 'app:openPath', 'app:selectDirectory', 'app:selectFiles', 'app:openExternal', 'app:diagnostics', 'usage:summary', 'usage:conversation',
+  'app:info', 'app:dashboard', 'app:toolchains', 'app:openPath', 'app:selectDirectory', 'app:selectFiles', 'app:openExternal', 'app:diagnostics', 'usage:summary', 'usage:conversation', 'system:vitals', 'briefing:get', 'voice:speak', 'voice:stop', 'voice:voices',
+  'routines:list', 'routines:create', 'routines:setEnabled', 'routines:delete', 'window:quickAsk', 'window:showMain', 'banner:click', 'banner:close',
   'settings:get', 'settings:update', 'data:inspectFolder', 'data:relocate',
   'provider:status', 'provider:refreshStatus', 'provider:setApiKey', 'provider:removeApiKey', 'provider:test', 'provider:listModels',
-  'chat:listConversations', 'chat:getMessages', 'chat:createConversation', 'chat:renameConversation', 'chat:setProject',
+  'chat:listConversations', 'chat:getMessages', 'chat:createConversation', 'chat:renameConversation', 'chat:suggestTitle', 'chat:setProject', 'chat:setModel', 'chat:models',
   'chat:deleteConversation', 'chat:exportConversation', 'chat:send', 'chat:retry', 'chat:stop', 'chat:searchMessages',
-  'approval:list', 'approval:resolve',
+  'approval:list', 'approval:resolve', 'permissions:rules',
   'tasks:list', 'tasks:get', 'tasks:cancel',
   'memory:list', 'memory:save', 'memory:update', 'memory:delete', 'memory:search', 'memory:listFiles',
-  'memory:readFile', 'memory:writeFile', 'memory:consolidate', 'memory:reindex',
+  'memory:readFile', 'memory:writeFile', 'memory:consolidate', 'memory:reindex', 'memory:approve',
+  'import:selectSource', 'import:preview', 'import:run', 'import:status', 'import:distill', 'import:cancel', 'sync:status', 'sync:run', 'claude:activity', 'claude:checkLimits',
+  'challenges:list', 'challenges:save', 'challenges:delete', 'challenges:archive', 'challenges:duplicate', 'challenges:checkIn', 'challenges:addValue', 'challenges:plan', 'challenges:coach',
+  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
   'backup:create', 'backup:validate', 'backup:restore', 'backup:selectArchive', 'backup:autoStatus', 'backup:runAuto',
   'projects:list', 'projects:get', 'projects:add', 'projects:update', 'projects:remove', 'projects:reindex',
   'skills:list', 'skills:get', 'skills:save', 'skills:setEnabled',
   'activity:list', 'activity:export',
   'chips:list', 'chips:create', 'chips:load', 'chips:duplicate', 'chips:rename', 'chips:addExisting', 'chips:import', 'chips:remove',
-  'parity:run', 'parity:export', 'parity:list', 'parity:get',
 ] as const satisfies readonly IpcChannel[];
 
 export const EVENT_CHANNEL = 'friday:event';

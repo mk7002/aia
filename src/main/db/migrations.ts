@@ -281,6 +281,107 @@ CREATE INDEX idx_usage_created ON usage_events(created_at);
 CREATE INDEX idx_usage_conversation ON usage_events(conversation_id);
 `,
   },
+  {
+    version: 3,
+    name: 'schedules',
+    sql: `
+-- Reminders and scheduled FRIDAY requests (routines).
+CREATE TABLE schedules (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('reminder','prompt')),
+  title TEXT NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  next_run_at TEXT NOT NULL,
+  repeat TEXT NOT NULL CHECK (repeat IN ('none','hourly','daily','weekdays','weekly')),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_run_at TEXT,
+  last_status TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_schedules_due ON schedules(enabled, next_run_at);
+`,
+  },
+  {
+    version: 4,
+    name: 'conversation_import_source',
+    sql: `
+-- Where a conversation came from (NULL = created in FRIDAY), for idempotent imports.
+ALTER TABLE conversations ADD COLUMN source TEXT;
+ALTER TABLE conversations ADD COLUMN external_id TEXT;
+CREATE UNIQUE INDEX idx_conversations_external ON conversations(source, external_id) WHERE external_id IS NOT NULL;
+`,
+  },
+  {
+    version: 5,
+    name: 'conversation_model',
+    sql: `
+-- Per-conversation model choice, stored as "<provider>:<model>" (NULL = Settings default).
+ALTER TABLE conversations ADD COLUMN model TEXT;
+`,
+  },
+  {
+    version: 6,
+    name: 'remove_sdk_parity',
+    sql: `
+-- The SDK parity analyzer was removed from the product.
+DROP TABLE IF EXISTS parity_reports;
+`,
+  },
+  {
+    version: 7,
+    name: 'shortcuts',
+    sql: `
+-- One-click shortcuts (chains of steps) and their run history.
+CREATE TABLE shortcuts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  definition TEXT NOT NULL,
+  approved_hash TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_run_at TEXT,
+  last_status TEXT
+);
+CREATE TABLE shortcut_runs (
+  id TEXT PRIMARY KEY,
+  shortcut_id TEXT NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  run TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX idx_shortcut_runs ON shortcut_runs(shortcut_id, started_at DESC);
+`,
+  },
+  {
+    version: 8,
+    name: 'challenges',
+    sql: `
+-- N-day habit challenges; the definition and daily check-ins are stored as JSON.
+CREATE TABLE challenges (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`,
+  },
+  {
+    version: 9,
+    name: 'daily_reports',
+    sql: `
+-- Morning standups and end-of-day wrap-ups (Markdown plus the facts they were written from).
+CREATE TABLE daily_reports (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  day TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_daily_reports ON daily_reports(kind, day DESC);
+`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

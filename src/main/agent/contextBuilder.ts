@@ -52,7 +52,7 @@ export class ContextBuilder {
     ].join('\n\n---\n\n');
   }
 
-  async build(request: string, projectId: string | null): Promise<BuiltContext> {
+  async build(request: string, projectId: string | null, opts: { skillIds?: string[] } = {}): Promise<BuiltContext> {
     const s = this.d.settings();
     const parts: string[] = [];
     const refs: MemoryRef[] = [];
@@ -94,8 +94,26 @@ export class ContextBuilder {
       }
     }
 
-    const skills = await this.d.skills.match(request);
-    if (skills.length) parts.push(`Possibly relevant skills (call load_skill to follow one): ${skills.map((k) => `${k.name} (id: ${k.id}) — ${k.whenToUse}`).join('; ')}`);
+    // Skills the user picked explicitly are loaded in full; otherwise suggest matches.
+    const picked: string[] = [];
+    for (const id of (opts.skillIds ?? []).slice(0, 5)) {
+      try {
+        const sk = await this.d.skills.get(id);
+        if (!sk.enabled) continue;
+        this.d.skills.recordRun(sk.id, null, 'loaded', 'selected by user');
+        picked.push(`# Skill: ${sk.name} (id: ${sk.id})\n${truncate(sk.body, 12_000)}`);
+      } catch {
+        /* deleted since it was picked */
+      }
+    }
+    if (picked.length) {
+      parts.push(
+        `The user selected ${picked.length === 1 ? 'this skill' : 'these skills'} for this request. Follow ${picked.length === 1 ? 'its' : 'their'} workflow${picked.length > 1 ? 's together, in a sensible order (e.g. correct grammar, then translate)' : ''}; skills guide the work but grant no extra permissions:\n\n${picked.join('\n\n---\n\n')}`,
+      );
+    } else {
+      const skills = await this.d.skills.match(request);
+      if (skills.length) parts.push(`Possibly relevant skills (call load_skill to follow one): ${skills.map((k) => `${k.name} (id: ${k.id}) — ${k.whenToUse}`).join('; ')}`);
+    }
 
     return {
       system: await this.systemPrompt(),

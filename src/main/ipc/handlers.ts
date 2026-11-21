@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { IpcChannel, IpcRequest, IpcResponse } from '@shared/ipc';
 import type { Message } from '@shared/types';
+import { CLAUDE_CODE_CHOICES, CLAUDE_MODEL_ID, encodeModelChoice } from '@shared/models';
 import { FridayError } from '../core/errors';
 import { expandHome } from '../core/paths';
 import { atomicWrite } from '../core/util';
@@ -10,10 +11,11 @@ import { redact } from '../core/redact';
 import type { FridayApp } from '../services/app';
 import { isInside } from '../security/pathGuard';
 import type { ChipService } from '../chips/chipService';
+import { renameConversation, suggestTitle } from '../chat/conversationTitles';
 
 /** Native capabilities supplied by the Electron shell (stubbed in tests). */
 export interface ShellDeps {
-  selectDirectory(title?: string): Promise<string | null>;
+  selectDirectory(title?: string, defaultPath?: string): Promise<string | null>;
   selectFiles(): Promise<string[]>;
   selectArchive(): Promise<string | null>;
   openPath(p: string): Promise<void>;
@@ -21,6 +23,16 @@ export interface ShellDeps {
   setDataDir(p: string): Promise<void>;
   /** Restart FRIDAY (used after changing the data folder). */
   relaunch(): void;
+  /** Pick an import source: a claude.ai export (.zip/.json/folder) or the ~/.claude folder. */
+  selectImportSource?(source: 'claude.ai' | 'claude-code'): Promise<string | null>;
+  /** Show/hide/toggle the Quick Ask HUD window. */
+  quickAsk?(show?: boolean): void;
+  /** Bring the main window forward, optionally opening a conversation. */
+  showMain?(conversationId?: string): void;
+  /** A notification banner was clicked or dismissed. */
+  banner?(action: 'click' | 'close', id: string): void;
+  /** Open Finder with a file selected. */
+  showItemInFolder?(p: string): void;
 }
 
 const id = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
@@ -39,6 +51,8 @@ const deepPartialSettings = z
     appearance: z.record(z.string(), z.unknown()).optional(),
     logs: z.record(z.string(), z.unknown()).optional(),
     backup: z.record(z.string(), z.unknown()).optional(),
+    experience: z.record(z.string(), z.unknown()).optional(),
+    sync: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
@@ -64,6 +78,19 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'app:openExternal': z.object({ url: z.string().url().max(4096) }).strict(),
   'app:diagnostics': none,
   'usage:summary': none,
+  'system:vitals': none,
+  'briefing:get': none,
+  'voice:speak': z.object({ text: z.string().min(1).max(50_000) }).strict(),
+  'voice:stop': none,
+  'voice:voices': none,
+  'routines:list': none,
+  'routines:create': z.object({ kind: z.enum(['reminder', 'prompt']), title: z.string().min(1).max(200), prompt: z.string().max(4000).optional(), at: z.string().min(10).max(40), repeat: z.enum(['none', 'hourly', 'daily', 'weekdays', 'weekly']) }).strict(),
+  'routines:setEnabled': z.object({ id, enabled: z.boolean() }).strict(),
+  'routines:delete': z.object({ id }).strict(),
+  'window:quickAsk': z.object({ show: z.boolean().optional() }).strict(),
+  'window:showMain': z.object({ conversationId: id.optional() }).strict(),
+  'banner:click': z.object({ id }).strict(),
+  'banner:close': z.object({ id }).strict(),
   'usage:conversation': z.object({ conversationId: id }).strict(),
   'settings:get': none,
   'settings:update': deepPartialSettings,
@@ -78,16 +105,20 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'chat:listConversations': z.object({ limit: z.number().int().min(1).max(500).optional(), offset: z.number().int().min(0).optional(), search: text(200).optional() }).strict(),
   'chat:getMessages': z.object({ conversationId: id }).strict(),
   'chat:createConversation': z.object({ title: text(200).optional(), projectId: id.nullable().optional() }).strict(),
-  'chat:renameConversation': z.object({ id, title: z.string().min(1).max(200) }).strict(),
+  'chat:renameConversation': z.object({ id, title: z.string().max(500) }).strict(),
+  'chat:suggestTitle': z.object({ id }).strict(),
   'chat:setProject': z.object({ id, projectId: id.nullable() }).strict(),
+  'chat:setModel': z.object({ id, model: z.string().trim().min(1).max(100).nullable() }).strict(),
+  'chat:models': none,
   'chat:deleteConversation': z.object({ id }).strict(),
   'chat:exportConversation': z.object({ id, format: z.enum(['markdown', 'json']) }).strict(),
-  'chat:send': z.object({ conversationId: id, text: z.string().min(1).max(200_000), projectId: id.nullable().optional(), attachments: z.array(anyPath).max(10).optional() }).strict(),
+  'chat:send': z.object({ conversationId: id, text: z.string().min(1).max(200_000), projectId: id.nullable().optional(), attachments: z.array(anyPath).max(10).optional(), skillIds: z.array(z.string().regex(/^[a-z0-9-]+$/).max(80)).max(5).optional() }).strict(),
   'chat:retry': z.object({ conversationId: id }).strict(),
   'chat:stop': z.object({ runId: id.optional() }).strict(),
   'chat:searchMessages': z.object({ query: z.string().min(1).max(500), limit: z.number().int().min(1).max(100).optional() }).strict(),
   'approval:list': z.object({ status: z.literal('pending').optional() }).strict(),
-  'approval:resolve': z.object({ id, approved: z.boolean() }).strict(),
+  'approval:resolve': z.object({ id, approved: z.boolean(), always: z.boolean().optional() }).strict(),
+  'permissions:rules': z.object({ remove: id.optional() }).strict(),
   'tasks:list': z.object({ status: text(30).optional(), limit: z.number().int().min(1).max(500).optional(), offset: z.number().int().min(0).optional() }).strict(),
   'tasks:get': z.object({ id }).strict(),
   'tasks:cancel': z.object({ id }).strict(),
@@ -101,6 +132,53 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'memory:writeFile': z.object({ path: z.string().min(1).max(500), content: z.string().max(2_000_000) }).strict(),
   'memory:consolidate': none,
   'memory:reindex': none,
+  'memory:approve': z.object({ id }).strict(),
+  'import:selectSource': z.object({ source: z.enum(['claude.ai', 'claude-code']) }).strict(),
+  'import:preview': z.object({ source: z.enum(['claude.ai', 'claude-code']), path: anyPath }).strict(),
+  'import:run': z.object({ source: z.enum(['claude.ai', 'claude-code']), path: anyPath, conversations: z.boolean(), knowledge: z.boolean() }).strict(),
+  'import:status': none,
+  'import:distill': z.object({ limit: z.number().int().min(1).max(5000) }).strict(),
+  'import:cancel': none,
+  'sync:status': none,
+  'claude:activity': none,
+  'challenges:list': z.object({ includeArchived: z.boolean().optional() }).strict().optional().or(none),
+  'challenges:save': z.object({ id: id.optional(), challenge: z.record(z.string(), z.unknown()) }).strict(),
+  'challenges:delete': z.object({ id }).strict(),
+  'challenges:archive': z.object({ id, archived: z.boolean() }).strict(),
+  'challenges:duplicate': z.object({ id }).strict(),
+  'challenges:checkIn': z.object({ id, day: z.string().max(10), status: z.enum(['done', 'failed', 'skipped']).nullable(), value: z.number().nullable().optional(), note: z.string().max(500).optional() }).strict(),
+  'challenges:addValue': z.object({ id, day: z.string().max(10), amount: z.number().min(-1e9).max(1e9) }).strict(),
+  'challenges:plan': z.object({ goal: z.string().trim().min(3).max(1000) }).strict(),
+  'challenges:coach': z.object({ id: id.optional() }).strict(),
+  'shortcuts:list': none,
+  'shortcuts:save': z.object({ id: id.optional(), shortcut: z.record(z.string(), z.unknown()) }).strict(),
+  'shortcuts:delete': z.object({ id }).strict(),
+  'shortcuts:trust': z.object({ id }).strict(),
+  'shortcuts:pin': z.object({ id, pinned: z.boolean() }).strict(),
+  'shortcuts:move': z.object({ id, folder: z.string().max(300) }).strict(),
+  'shortcuts:folders': none,
+  'daily:get': z.object({ limit: z.number().int().min(1).max(200).optional() }).strict().optional().or(none),
+  'daily:generate': z.object({ kind: z.enum(['standup', 'wrapup']) }).strict(),
+  'daily:settings': z
+    .object({
+      standup: z.object({ enabled: z.boolean(), time: z.string().max(5), days: z.array(z.number().int()).max(7) }).partial().strict().optional(),
+      wrapup: z.object({ enabled: z.boolean(), time: z.string().max(5), days: z.array(z.number().int()).max(7) }).partial().strict().optional(),
+    })
+    .strict(),
+  'daily:answer': z.object({ id, text: z.string().max(1000) }).strict(),
+  'shortcuts:automations': z.object({ paused: z.boolean().optional() }).strict().optional().or(none),
+  'shortcuts:createFolder': z.object({ folder: z.string().max(300) }).strict(),
+  'shortcuts:renameFolder': z.object({ from: z.string().max(300), to: z.string().max(300) }).strict(),
+  'shortcuts:deleteFolder': z.object({ folder: z.string().max(300) }).strict(),
+  'shortcuts:run': z.object({ id, inputs: z.record(z.string().max(60), z.string().max(20_000)).optional() }).strict(),
+  'shortcuts:cancel': z.object({ runId: id }).strict(),
+  'shortcuts:runs': z.object({ shortcutId: id.optional() }).strict(),
+  'shortcuts:branches': z.object({ folder: anyPath }).strict(),
+  'shortcuts:pickFolder': z.object({ defaultPath: anyPath.optional() }).strict().optional().or(none),
+  'shortcuts:reveal': z.object({ path: anyPath }).strict(),
+  'shortcuts:draft': z.object({ description: z.string().trim().min(3).max(2000) }).strict(),
+  'claude:checkLimits': none,
+  'sync:run': z.object({ source: z.enum(['claude.ai', 'claude-code', 'all']) }).strict(),
   'backup:create': z.object({ scope: z.enum(['full', 'memory']) }).strict(),
   'backup:validate': z.object({ path: anyPath }).strict(),
   'backup:restore': z.object({ path: anyPath }).strict(),
@@ -142,18 +220,14 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'chips:addExisting': z.object({ path: anyPath }).strict(),
   'chips:import': z.object({ archive: anyPath, name: z.string().min(1).max(40).optional() }).strict(),
   'chips:remove': z.object({ path: anyPath }).strict(),
-  'parity:run': z.object({ androidPath: anyPath, iosPath: anyPath }).strict(),
-  'parity:export': z.object({ reportId: id, format: z.enum(['markdown', 'json', 'csv']) }).strict(),
-  'parity:list': none,
-  'parity:get': z.object({ id }).strict(),
 };
 
 type Handlers = { [C in IpcChannel]: (req: IpcRequest<C>) => Promise<IpcResponse<C>> | IpcResponse<C> };
 
-function conversationMarkdown(title: string, messages: Message[]): string {
+function conversationMarkdown(title: string, messages: Message[], assistant = 'FRIDAY'): string {
   const lines = [`# ${title}`, ''];
   for (const m of messages) {
-    lines.push(`## ${m.role === 'user' ? 'You' : 'FRIDAY'} — ${m.createdAt}`, '', m.text || (m.error ? `_Error: ${m.error.message}_` : ''), '');
+    lines.push(`## ${m.role === 'user' ? 'You' : assistant} — ${m.createdAt}`, '', m.text || (m.error ? `_Error: ${m.error.message}_` : ''), '');
     if (m.tools?.length) {
       lines.push('<details><summary>Tool activity</summary>', '');
       for (const t of m.tools) lines.push(`- ${t.tool} (${t.status}): ${t.summary}`);
@@ -225,6 +299,19 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     },
 
     'usage:summary': () => app.usage.summary(),
+    'system:vitals': () => app.vitals.sample(),
+    'briefing:get': () => app.briefing(),
+    'voice:speak': ({ text }) => ({ spoken: app.speak(text, true) }),
+    'voice:stop': () => app.voice.stop(),
+    'voice:voices': () => app.voice.voices(),
+    'routines:list': () => app.scheduler.list(),
+    'routines:create': (input) => app.scheduler.create(input),
+    'routines:setEnabled': ({ id: rid, enabled }) => app.scheduler.setEnabled(rid, enabled),
+    'routines:delete': ({ id: rid }) => app.scheduler.delete(rid),
+    'window:quickAsk': ({ show }) => shell.quickAsk?.(show),
+    'window:showMain': ({ conversationId }) => shell.showMain?.(conversationId),
+    'banner:click': ({ id: bid }) => shell.banner?.('click', bid),
+    'banner:close': ({ id: bid }) => shell.banner?.('close', bid),
     'usage:conversation': ({ conversationId }) => app.usage.totalsSince(null, conversationId),
 
     'settings:get': () => app.settings.get(),
@@ -241,6 +328,9 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
         const dataRoot = await fs.realpath(app.paths.root).catch(() => app.paths.root);
         if (isInside(real, dataRoot) || isInside(real, app.paths.root)) throw new FridayError('validation', 'Choose a backup folder outside FRIDAY’s data folder, so backups survive if the data folder is lost.');
       }
+      const sync = patch.sync as { claudeCode?: { dir?: string }; claudeAi?: { watchDir?: string } } | undefined;
+      if (sync?.claudeCode?.dir && sync.claudeCode.dir !== current.sync.claudeCode.dir) await requireUserSelected(sync.claudeCode.dir, 'The Claude Code folder');
+      if (sync?.claudeAi?.watchDir && sync.claudeAi.watchDir !== current.sync.claudeAi.watchDir) await requireUserSelected(sync.claudeAi.watchDir, 'The watched folder');
       const ws = (patch.workspace as { defaultWorkspace?: string } | undefined)?.defaultWorkspace;
       if (ws && ws !== current.workspace.defaultWorkspace) await requireUserSelected(ws, 'The workspace directory');
       const next = await app.settings.update(patch);
@@ -265,7 +355,20 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'chat:listConversations': (q) => app.conversations.list(q),
     'chat:getMessages': ({ conversationId }) => app.conversations.messages(conversationId),
     'chat:createConversation': ({ title, projectId }) => app.conversations.create(title?.trim() || 'New conversation', projectId ?? null),
-    'chat:renameConversation': ({ id: cid, title }) => app.conversations.rename(cid, title),
+    'chat:renameConversation': ({ id: cid, title }) => renameConversation(app, cid, title),
+    'chat:suggestTitle': async ({ id: cid }) => ({ title: await suggestTitle(app, cid) }),
+    'chat:models': () => app.chatModels(),
+    'chat:setModel': async ({ id: cid, model }) => {
+      app.conversations.get(cid);
+      if (model === null) app.conversations.setModel(cid, null);
+      else {
+        const provider = app.settings.get().ai.provider;
+        const ok = provider === 'claude-code' ? CLAUDE_CODE_CHOICES.some((c) => c.id === model) : CLAUDE_MODEL_ID.test(model);
+        if (!ok) throw new FridayError('validation', `“${model}” isn’t a model ${provider === 'claude-code' ? 'Claude Code' : 'the API'} accepts.`);
+        app.conversations.setModel(cid, encodeModelChoice(provider, model));
+      }
+      return app.conversations.get(cid);
+    },
     'chat:setProject': ({ id: cid, projectId }) => {
       if (projectId) app.projects.get(projectId);
       app.conversations.setProject(cid, projectId);
@@ -281,19 +384,29 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
       const c = app.conversations.get(cid);
       const msgs = app.conversations.messages(cid);
       const safe = c.title.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'conversation';
-      const content = format === 'json' ? JSON.stringify({ conversation: c, messages: msgs }, null, 2) : conversationMarkdown(c.title, msgs);
+      const content = format === 'json' ? JSON.stringify({ conversation: c, messages: msgs }, null, 2) : conversationMarkdown(c.title, msgs, app.chip.name);
       return { path: await exportFile(`conversations/${safe}-${cid.slice(-6)}.${format === 'json' ? 'json' : 'md'}`, redact(content)) };
     },
-    'chat:send': ({ conversationId, text: t, projectId, attachments }) => {
+    'chat:send': async ({ conversationId, text: t, projectId, attachments, skillIds }) => {
       for (const a of attachments ?? []) if (!approvedFiles.has(a)) throw new FridayError('permission', 'Attachments must be chosen with the file picker.');
-      return { runId: app.engine.send({ conversationId, text: t, projectId, attachments }).runId };
+      const skills: Array<{ id: string; name: string }> = [];
+      for (const sid of new Set(skillIds ?? [])) {
+        const sk = await app.skills.get(sid);
+        if (!sk.enabled) throw new FridayError('permission', `The skill “${sk.name}” is turned off or awaiting review in the Skills screen.`);
+        skills.push({ id: sk.id, name: sk.name });
+      }
+      return { runId: app.engine.send({ conversationId, text: t, projectId, attachments, skills }).runId };
     },
     'chat:retry': ({ conversationId }) => ({ runId: app.engine.retry(conversationId).runId }),
     'chat:stop': ({ runId }) => app.engine.stop(runId),
     'chat:searchMessages': ({ query, limit }) => app.conversations.searchMessages(query, limit ?? 20),
 
     'approval:list': ({ status }) => app.tasks.approvals({ status }),
-    'approval:resolve': ({ id: aid, approved }) => app.approvals.resolve(aid, approved),
+    'approval:resolve': ({ id: aid, approved, always }) => app.approvals.resolve(aid, approved, always),
+    'permissions:rules': ({ remove }) => {
+      if (remove) app.commandRules.remove(remove);
+      return app.commandRules.list();
+    },
 
     'tasks:list': (q) => app.tasks.list(q),
     'tasks:get': ({ id: tid }) => ({ task: app.tasks.get(tid), tools: app.tasks.tools(tid), fileChanges: app.tasks.fileChanges(tid), approvals: app.tasks.approvals({ taskId: tid }) }),
@@ -329,6 +442,91 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
         'Propose specific merges or corrections; apply only clear duplicates/corrections with memory_save (using replaces). Summarize what you changed and list any unresolved conflicts for me to decide.';
       const { runId } = app.engine.send({ conversationId: conv.id, text: prompt });
       return { summary: `Consolidation started in conversation "${conv.title}" (run ${runId}).`, taskId: null };
+    },
+    'memory:approve': ({ id: mid }) => app.memory.approvePending(mid),
+    'import:selectSource': async ({ source }) => {
+      const p = (await shell.selectImportSource?.(source)) ?? null;
+      if (p) dialogApproved.add(p);
+      return p;
+    },
+    'import:preview': ({ source, path: p }) => {
+      if (!dialogApproved.has(p)) throw new FridayError('permission', 'Choose the import source with the picker.');
+      return app.imports.preview(source, p);
+    },
+    'import:run': ({ source, path: p, conversations, knowledge }) => {
+      if (!dialogApproved.has(p)) throw new FridayError('permission', 'Choose the import source with the picker.');
+      return app.imports.run(source, p, { conversations, knowledge });
+    },
+    'import:status': () => ({ pendingDistill: app.imports.pendingDistillCount(), running: app.imports.running, imported: app.conversations.imported(100_000).length }),
+    'import:distill': ({ limit }) => {
+      void app.imports.distill(limit).catch((err: Error) => app.logger.error('memory', 'import.distill_error', err.message));
+      return { started: true };
+    },
+    'import:cancel': () => app.imports.cancelDistill(),
+    'sync:status': () => app.sync.status(),
+    'claude:activity': () => app.monitor.activity(),
+    'challenges:list': (req) => app.challenges.list({ includeArchived: (req as { includeArchived?: boolean } | undefined)?.includeArchived }),
+    'challenges:save': ({ id: cid, challenge }) => app.challenges.save(cid, challenge),
+    'challenges:delete': ({ id: cid }) => app.challenges.delete(cid),
+    'challenges:archive': ({ id: cid, archived }) => app.challenges.setArchived(cid, archived),
+    'challenges:duplicate': ({ id: cid }) => app.challenges.duplicate(cid),
+    'challenges:checkIn': ({ id: cid, day, status, value, note }) => app.challenges.checkIn(cid, day, { status, value, note }),
+    'challenges:addValue': ({ id: cid, day, amount }) => app.challenges.addValue(cid, day, amount),
+    'challenges:plan': ({ goal }) => app.challenges.plan(goal),
+    'challenges:coach': ({ id: cid }) => {
+      const c = cid ? app.challenges.get(cid) : null;
+      const conv = app.conversations.create(`🔥 Coach: ${c ? c.title : 'my challenges'}`.slice(0, 120));
+      const text =
+        `Be my habit coach. Here is my challenge data (from FRIDAY's Challenges tracker):\n\n${app.challenges.coachBrief(cid)}\n\n` +
+        'Reply briefly with: what’s going well, what’s slipping and a likely reason, 2–3 specific adjustments (target, schedule or reminder time — you can apply them with create_challenge only if I agree), and one line of encouragement.';
+      app.engine.send({ conversationId: conv.id, text });
+      return { conversationId: conv.id };
+    },
+    'shortcuts:list': () => app.shortcuts.list(),
+    'shortcuts:save': ({ id: sid, shortcut }) => app.shortcuts.save(sid, shortcut),
+    'shortcuts:delete': ({ id: sid }) => app.shortcuts.delete(sid),
+    'shortcuts:trust': ({ id: sid }) => app.shortcuts.trust(sid),
+    'shortcuts:pin': ({ id: sid, pinned }) => app.shortcuts.setPinned(sid, pinned),
+    'shortcuts:move': ({ id: sid, folder: f }) => app.shortcuts.move(sid, f),
+    'shortcuts:folders': () => app.shortcuts.folders(),
+    'daily:get': (req) => ({ settings: app.daily.settings(), reports: app.daily.list((req as { limit?: number } | undefined)?.limit ?? 30) }),
+    'daily:generate': ({ kind }) => app.daily.generate(kind),
+    'daily:settings': (patch) => app.daily.updateSettings(patch),
+    'daily:answer': ({ id: rid, text: t }) => app.daily.answer(rid, t),
+    'shortcuts:automations': (req) => {
+      const paused = (req as { paused?: boolean } | undefined)?.paused;
+      if (typeof paused === 'boolean') app.triggers.setPaused(paused);
+      return { paused: app.triggers.paused };
+    },
+    'shortcuts:createFolder': ({ folder: f }) => app.shortcuts.createFolder(f),
+    'shortcuts:renameFolder': ({ from, to }) => app.shortcuts.renameFolder(from, to),
+    'shortcuts:deleteFolder': ({ folder: f }) => app.shortcuts.deleteFolder(f),
+    'shortcuts:run': ({ id: sid, inputs }) => app.shortcuts.start(sid, inputs ?? {}),
+    'shortcuts:cancel': ({ runId }) => app.shortcuts.cancel(runId),
+    'shortcuts:runs': ({ shortcutId }) => app.shortcuts.runs(shortcutId),
+    'shortcuts:branches': ({ folder: f }) => app.shortcuts.branches(f),
+    // A folder picked here becomes one FRIDAY may work in (the user chose it in a native dialog).
+    'shortcuts:pickFolder': async (req) => {
+      const suggested = (req as { defaultPath?: string } | undefined)?.defaultPath;
+      const start = suggested ? path.resolve(expandHome(suggested)) : undefined;
+      const dir = await shell.selectDirectory('Choose the folder for this shortcut — use New Folder to create one', start && (await fs.stat(start).catch(() => null)) ? start : undefined);
+      if (!dir) return null;
+      const real = await fs.realpath(dir).catch(() => dir);
+      dialogApproved.add(real);
+      const current = app.settings.get().workspace.authorizedDirectories;
+      if (!app.pathGuard.isAuthorized(real) && !current.includes(real)) await app.settings.update({ workspace: { authorizedDirectories: [...current, real] } });
+      return real;
+    },
+    'shortcuts:reveal': async ({ path: p }) => {
+      const abs = path.resolve(expandHome(p));
+      if (!(await fs.stat(abs).catch(() => null))) throw new FridayError('not_found', 'That file no longer exists.');
+      shell.showItemInFolder?.(abs);
+    },
+    'shortcuts:draft': ({ description }) => app.shortcuts.draft(description),
+    'claude:checkLimits': () => app.monitor.checkLimits(),
+    'sync:run': async ({ source }) => {
+      await app.sync.runNow(source);
+      return app.sync.status();
     },
     'memory:reindex': async () => {
       const r = await app.memory.sync();
@@ -388,13 +586,5 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     },
     'chips:remove': async ({ path: p }) => requireChips().remove(await knownChip(p)),
 
-    'parity:run': async ({ androidPath, iosPath }) => {
-      const a = await requireUserSelected(androidPath, 'The Android SDK directory');
-      const i = await requireUserSelected(iosPath, 'The iOS SDK directory');
-      return app.parity.analyze(a, i);
-    },
-    'parity:export': async ({ reportId, format }) => ({ path: await app.parity.export(reportId, format) }),
-    'parity:list': () => app.parity.list(),
-    'parity:get': ({ id: rid }) => app.parity.get(rid),
   };
 }

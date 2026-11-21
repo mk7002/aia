@@ -82,6 +82,16 @@ describe('chat interaction and streaming', () => {
     await waitFor(() => expect(callsTo('approval:resolve')[0]!.req).toEqual({ id: 'ap1', approved: true }));
     await waitFor(() => expect(screen.queryByTestId('approval-card')).not.toBeInTheDocument());
 
+    // A command that can be remembered offers "Always allow".
+    expect(within(card).queryByRole('button', { name: 'Always allow' })).toBeNull();
+    const lint: Approval = { ...approval, id: 'ap2', summary: '$ php -l api/_lib.php', input: { alwaysAllow: 'php -l …', alwaysAllowFolder: '/Users/me/stocks' } };
+    act(() => bridge.emit({ type: 'approval_requested', runId: 'run1', conversationId: 'c1', approval: lint }));
+    const card2 = await screen.findByTestId('approval-card');
+    expect(screen.getByTestId('always-allow-hint')).toHaveTextContent('php -l … in ~/stocks');
+    await userEvent.click(within(card2).getByRole('button', { name: 'Always allow' }));
+    await waitFor(() => expect(callsTo('approval:resolve')[1]!.req).toEqual({ id: 'ap2', approved: true, always: true }));
+    await waitFor(() => expect(screen.queryByTestId('approval-card')).not.toBeInTheDocument());
+
     const final: Message = { id: 'm2', conversationId: 'c1', role: 'assistant', text: 'The build now passes.', createdAt: now(), taskId: 't1', status: 'complete', tools: [{ ...activity, status: 'succeeded' }] };
     bridge.handlers['chat:getMessages'] = () => [{ id: 'm1', conversationId: 'c1', role: 'user', text: 'Why is the build failing?', createdAt: now(), taskId: null, status: 'complete' }, final];
     act(() => {

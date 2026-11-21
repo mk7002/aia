@@ -78,7 +78,7 @@ Edit this file to tell FRIDAY about yourself. It is included in every conversati
 - Experienced software engineer.
 - Flutter/Dart, Android (Kotlin/Java), iOS (Swift/Objective-C), Node.js/Express, TypeScript/JavaScript.
 - Firebase/Firestore, Shopify APIs.
-- SDK development, debugging and testing; cross-platform (Android/iOS) SDK parity analysis.
+- Software development, debugging and testing.
 - Git, Gradle, CocoaPods, Xcode, Android Studio and mobile build systems.
 
 ## Typical work

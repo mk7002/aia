@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ai } from '../lib/assistant';
 import { Archive, Brain, Check, FileText, FolderOpen, Lock, Pencil, Plus, RefreshCw, Save, Trash2, Upload, Wand2, X } from 'lucide-react';
 import type { AutoBackupStatus, BackupValidation, BrainFile, KnowledgeHit, MemoryEntry, MemoryKind } from '@shared/types';
 import { useApp } from '../state/store';
 import { call, errorInfo } from '../lib/api';
 import { bytes, dateTime, timeAgo } from '../lib/format';
 import { Badge, Button, Card, cx, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Textarea } from '../components/ui';
+import { ImportTab } from './ImportTab';
+import { SyncTab } from './SyncTab';
 
 const KINDS: MemoryKind[] = ['preference', 'convention', 'decision', 'command', 'fact', 'context'];
-type Tab = 'memories' | 'files' | 'backup';
+type Tab = 'memories' | 'files' | 'import' | 'sync' | 'backup';
 
 export function MemoryScreen() {
   const [tab, setTab] = useState<Tab>('memories');
@@ -47,15 +50,17 @@ export function MemoryScreen() {
         }
       />
       <div className="flex gap-1 border-b border-line px-8">
-        {(['memories', 'files', 'backup'] as Tab[]).map((t) => (
+        {(['memories', 'files', 'import', 'sync', 'backup'] as Tab[]).map((t) => (
           <button type="button" key={t} onClick={() => setTab(t)} className={cx('-mb-px border-b-2 px-3 py-2.5 text-[0.9em] capitalize', tab === t ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}>
-            {t === 'files' ? 'Brain files' : t === 'backup' ? 'Backup & restore' : 'Memories'}
+            {t === 'files' ? 'Brain files' : t === 'backup' ? 'Backup & restore' : t === 'import' ? 'Import from Claude' : t === 'sync' ? 'Live sync' : 'Memories'}
           </button>
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
         {tab === 'memories' && <MemoriesTab />}
         {tab === 'files' && <FilesTab />}
+        {tab === 'import' && <ImportTab onReview={() => setTab('memories')} />}
+        {tab === 'sync' && <SyncTab />}
         {tab === 'backup' && <BackupTab />}
       </div>
     </div>
@@ -119,11 +124,25 @@ function MemoriesTab() {
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-8">
+        {entries && entries.some((m) => m.status === 'pending_approval') && (
+          <div className="mb-4 flex items-center gap-3 rounded-xl border border-warning/30 bg-warning/[0.06] px-4 py-3 text-[0.88em]">
+            <span className="flex-1 text-fg">{entries.filter((m) => m.status === 'pending_approval').length} proposed memories are waiting for your review — keep what’s right, discard the rest.</span>
+            <Button
+              size="sm"
+              onClick={async () => {
+                for (const m of entries.filter((x) => x.status === 'pending_approval')) await call('memory:approve', { id: m.id });
+                await load();
+              }}
+            >
+              Keep all
+            </Button>
+          </div>
+        )}
         {!entries ? (
           <Spinner />
         ) : entries.length === 0 && hits.length === 0 ? (
           <EmptyState icon={<Brain className="size-5" />} title={search ? 'Nothing matches' : 'No long-term memories yet'}>
-            Tell FRIDAY “remember that…”, add one here, or edit brain/MEMORY.md directly. FRIDAY saves only durable, high-value facts — not every sentence.
+            Tell {ai()} “remember that…”, add one here, or edit brain/MEMORY.md directly. {ai()} saves only durable, high-value facts — not every sentence.
           </EmptyState>
         ) : (
           <div className="space-y-6">
@@ -141,7 +160,17 @@ function MemoriesTab() {
                         {m.status === 'superseded' && ' · superseded'}
                       </p>
                     </div>
-                    {m.status === 'pending_approval' && <Badge tone="warning">awaiting approval</Badge>}
+                    {m.status === 'pending_approval' && (
+                      <span className="flex items-center gap-1.5">
+                        <Badge tone="warning">proposed</Badge>
+                        <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} onClick={async () => (await call('memory:approve', { id: m.id }), void load())}>
+                          Keep
+                        </Button>
+                        <Button size="sm" variant="ghost" icon={<X className="size-3.5" />} onClick={async () => (await call('memory:delete', { id: m.id }), void load())}>
+                          Discard
+                        </Button>
+                      </span>
+                    )}
                     <div className="flex opacity-0 transition-opacity group-hover:opacity-100">
                       {m.status !== 'superseded' && (
                         <IconButton
@@ -268,13 +297,13 @@ function FilesTab() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         {!file ? (
-          <EmptyState icon={<FileText className="size-5" />} title="Select a file">SOUL.md defines FRIDAY’s personality, AGENTS.md its operating rules, USER.md your context, MEMORY.md long-term memory. Daily notes and project knowledge are written as work happens.</EmptyState>
+          <EmptyState icon={<FileText className="size-5" />} title="Select a file">SOUL.md defines {ai()}’s personality, AGENTS.md its operating rules, USER.md your context, MEMORY.md long-term memory. Daily notes and project knowledge are written as work happens.</EmptyState>
         ) : (
           <>
             <div className="flex items-center gap-3 border-b border-line px-6 py-3">
               <span className="font-mono text-[0.88em] text-fg">brain/{file.path}</span>
               <span className="text-[0.78em] text-faint">{bytes(file.size)} · updated {timeAgo(file.updatedAt)}</span>
-              {file.protected && <Badge tone="warning">core instructions — FRIDAY must ask before changing</Badge>}
+              {file.protected && <Badge tone="warning">core instructions — {ai()} must ask before changing</Badge>}
               <div className="ml-auto flex gap-2">
                 {editing ? (
                   <>

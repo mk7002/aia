@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { AgentEvent, AppInfo, AutoBackupStatus, DashboardData, DataFolderInfo, ProviderStatus } from '@shared/types';
+import type { AgentEvent, AppInfo, AutoBackupStatus, DashboardData, DataFolderInfo, ProviderStatus, ClaudeLimits, NotifyLink } from '@shared/types';
 import { dataPaths, expandHome, type DataPaths } from '../core/paths';
 import { Logger } from '../core/logger';
 import { SettingsService } from '../core/settings';
@@ -24,13 +24,27 @@ import type { ToolServices } from '../tools/types';
 import { ProjectService } from '../projects/projectService';
 import { ToolchainService } from '../projects/toolchains';
 import { SkillService } from '../skills/skillService';
-import { ParityService } from '../parity/parityService';
 import { BackupService } from '../backup/backupService';
 import { copyDataDir, inspectDataFolder } from '../backup/dataFolder';
 import { ensureChipManifest, toIdentity, type ChipManifest } from '../chips/chip';
+import { VitalsService } from '../jarvis/vitals';
+import { VoiceService } from '../jarvis/voice';
+import { SchedulerService } from '../jarvis/scheduler';
+import { SyncService } from '../importers/syncService';
+import { ClaudeMonitor } from '../jarvis/claudeMonitor';
+import { ShortcutService, type DesktopHooks } from '../shortcuts/shortcutService';
+import { ChallengeService } from '../challenges/challengeService';
+import { API_FALLBACK_MODELS, CLAUDE_CODE_CHOICES, describeModel, type ChatModelOption, type ChatModels } from '@shared/models';
+import { generateBriefing } from '../jarvis/briefing';
+import { ImportService } from '../importers/importService';
+import type { Briefing } from '@shared/types';
+import { CommandRules } from '../security/commandRules';
 import { ApprovalService } from '../agent/approvals';
 import { ContextBuilder } from '../agent/contextBuilder';
 import { AgentEngine } from '../agent/engine';
+import { TriggerService, type TriggerDeps } from '../shortcuts/triggerService';
+import { DailyService, type DailyDeps } from '../daily/dailyService';
+import { renameConversation } from '../chat/conversationTitles';
 
 export interface AppOptions {
   dataDir: string;
@@ -45,6 +59,18 @@ export interface AppOptions {
   providerFactory?: (app: FridayApp) => AIProvider;
   /** Assistant name for a folder that has no chip.json yet (new chip, or a pre-chip data folder). */
   chipName?: string;
+  /** Show a macOS notification (Electron shell); omitted in tests/headless. */
+  notify?: (title: string, body: string, link?: NotifyLink) => void;
+  /** Clipboard, open and Finder actions for Shortcuts (provided by the Electron shell). */
+  desktop?: DesktopHooks;
+  /** Text-to-speech program (tests use a fake); default /usr/bin/say. */
+  voiceBinary?: string;
+  /** Start the routine scheduler (default true). */
+  scheduler?: boolean;
+  /** Test hooks for shortcut triggers (clock, process list). */
+  triggers?: TriggerDeps;
+  /** Test hooks for the standup / wrap-up (clock, ~/.claude). */
+  daily?: DailyDeps;
   /** Path to the `claude` executable (tests); normally auto-detected. */
   claudeCodeBinary?: string;
   fileLogging?: boolean;
@@ -62,6 +88,15 @@ export class FridayApp {
   readonly startupWarnings: string[] = [];
   readonly pathGuard = new PathGuard();
   readonly toolchains = new ToolchainService();
+  vitals!: VitalsService;
+  voice!: VoiceService;
+  scheduler!: SchedulerService;
+  imports!: ImportService;
+  sync!: SyncService;
+  shortcuts!: ShortcutService;
+  challenges!: ChallengeService;
+  triggers!: TriggerService;
+  daily!: DailyService;
   /** Identity of the loaded memory chip (this data folder). */
   chip!: ChipManifest;
   db!: Db;
@@ -75,9 +110,9 @@ export class FridayApp {
   memory!: MemoryService;
   skills!: SkillService;
   projects!: ProjectService;
-  parity!: ParityService;
   backups!: BackupService;
   approvals!: ApprovalService;
+  commandRules!: CommandRules;
   registry!: ToolRegistry;
   context!: ContextBuilder;
   engine!: AgentEngine;
@@ -85,6 +120,7 @@ export class FridayApp {
   anthropic!: AIProvider;
   /** Claude Code provider (Claude subscription via the local CLI). */
   claudeCode!: ClaudeCodeProvider;
+  monitor!: ClaudeMonitor;
   private emitFn: (e: AgentEvent) => void;
   private storageCache: { at: number; value: DashboardData['storage'] } | null = null;
 
@@ -105,7 +141,12 @@ export class FridayApp {
     this.emitFn = emit;
   }
 
-  private emit = (e: AgentEvent): void => this.emitFn(e);
+  private emit = (e: AgentEvent): void => {
+    this.emitFn(e);
+    // Voice: a new request interrupts speech; a finished reply is spoken when voice is on.
+    if (e.type === 'phase' && e.phase === 'searching_memory') this.voice?.stop();
+    if (e.type === 'message_saved' && e.message.role === 'assistant' && e.message.status === 'complete' && e.message.text) this.speak(e.message.text);
+  };
 
   workspaceDir(): string {
     const custom = this.settings.get().workspace.defaultWorkspace.trim();
@@ -115,6 +156,8 @@ export class FridayApp {
   private async boot(): Promise<void> {
     if (this.opts.envApiKey) registerSecret(this.opts.envApiKey);
     this.chip = await ensureChipManifest(this.paths.root, this.opts.chipName ?? 'FRIDAY');
+    this.vitals = new VitalsService(() => this.paths.root);
+    this.voice = new VoiceService((speaking) => this.emit({ type: 'voice', speaking }), this.opts.voiceBinary);
     this.store = new BrainStore(this.paths);
     const init = await this.store.initialize(this.chip.name);
     this.startupWarnings.push(...init.warnings);
@@ -137,6 +180,7 @@ export class FridayApp {
     this.startupWarnings.push(...opened.warnings);
     this.db = opened.db;
     this.kv = new KvRepo(this.db);
+    this.commandRules = new CommandRules(this.kv);
     this.conversations = new ConversationRepo(this.db);
     this.tasks = new TaskRepo(this.db);
     this.activity = new ActivityRepo(this.db);
@@ -173,7 +217,6 @@ export class FridayApp {
         await this.memory.sync();
       },
     });
-    this.parity = new ParityService(this.db, this.paths.exports, this.logger, () => this.settings.get().workspace.excludedNames);
     this.backups = new BackupService({ paths: this.paths, appVersion: this.opts.appVersion, db: () => this.db });
     this.approvals = new ApprovalService(this.tasks, this.logger, this.emit);
     this.claudeCode = new ClaudeCodeProvider({ binaryOverride: this.opts.claudeCodeBinary, model: () => this.settings.get().ai.claudeCodeModel });
@@ -198,7 +241,29 @@ export class FridayApp {
       authorizedRoots: () => this.pathGuard.getRoots(),
       chipName: () => this.chip.name,
     });
+    this.scheduler?.stop();
+    this.scheduler = new SchedulerService(this.db, {
+      logger: this.logger,
+      onReminder: (s, missed) => {
+        this.emit({ type: 'reminder', schedule: s, missed });
+        this.opts.notify?.(`${missed ? 'Missed reminder' : 'Reminder'} — ${this.chip.name}`, s.title, { route: 'routines' });
+      },
+      runPrompt: async (s) => {
+        const conv = this.conversations.create(`⏰ ${s.title}`);
+        this.emit({ type: 'conversation_updated', conversation: conv });
+        this.engine.send({ conversationId: conv.id, text: s.prompt });
+        this.opts.notify?.(`Routine started — ${this.chip.name}`, s.title, { route: 'routines' });
+      },
+    });
+    this.monitor = new ClaudeMonitor({
+      emit: (e) => this.emit(e),
+      binary: () => this.claudeCode.binary(),
+      load: () => this.kv.get<ClaudeLimits>('claude:limits'),
+      save: (l) => this.kv.set('claude:limits', l),
+    });
     this.engine = new AgentEngine({
+      assistantName: () => this.chip.name,
+      monitor: this.monitor,
       provider: () => this.anthropic,
       registry: this.registry,
       context: this.context,
@@ -216,7 +281,74 @@ export class FridayApp {
         model: () => this.settings.get().ai.claudeCodeModel,
       },
     });
+    if (this.opts.scheduler !== false) this.scheduler.start();
+    this.imports = new ImportService(this);
+    this.shortcuts?.cancelAll();
+    this.shortcuts = new ShortcutService(this, this.opts.desktop ?? null);
+    this.triggers?.stop();
+    this.triggers = new TriggerService(this, this.opts.triggers);
+    if (this.opts.scheduler !== false) this.triggers.start();
+    this.daily?.stop();
+    this.daily = new DailyService(this, this.opts.daily);
+    if (this.opts.scheduler !== false) this.daily.start();
+    this.challenges?.stop();
+    this.challenges = new ChallengeService(this);
+    if (this.opts.scheduler !== false) this.challenges.start();
+    this.sync?.stop();
+    this.sync = new SyncService(this);
+    if (this.opts.scheduler !== false) this.sync.start();
     this.refreshRoots();
+  }
+
+  private modelCache: { at: number; options: ChatModelOption[] } | null = null;
+
+  /** Models a conversation can use with the active provider (API list cached for 10 minutes). */
+  async chatModels(): Promise<ChatModels> {
+    const ai = this.settings.get().ai;
+    if (ai.provider === 'claude-code') {
+      const def = CLAUDE_CODE_CHOICES.find((c) => c.id === ai.claudeCodeModel);
+      return { provider: 'claude-code', defaultId: ai.claudeCodeModel, defaultLabel: def?.label ?? (ai.claudeCodeModel || 'Account default'), options: CLAUDE_CODE_CHOICES, source: 'builtin' };
+    }
+    let options = API_FALLBACK_MODELS;
+    let source: ChatModels['source'] = 'builtin';
+    if (this.modelCache && Date.now() - this.modelCache.at < 600_000) {
+      options = this.modelCache.options;
+      source = 'account';
+    } else if ((await this.providerStatus()).configured) {
+      try {
+        const listed = (await this.anthropic.listModels()).filter((m) => /^claude-/.test(m.id));
+        if (listed.length) {
+          options = listed.map((m) => ({ id: m.id, label: m.displayName, description: describeModel(m.id) }));
+          this.modelCache = { at: Date.now(), options };
+          source = 'account';
+        }
+      } catch {
+        /* fall back to the known list */
+      }
+    }
+    const def = options.find((o) => o.id === ai.model);
+    return { provider: 'anthropic', defaultId: ai.model, defaultLabel: def?.label ?? ai.model, options, source };
+  }
+
+  /** macOS notification (shown by the shell when FRIDAY is in the background and notifications are on). */
+  notifyUser(title: string, body: string, link?: NotifyLink): void {
+    if (this.settings.get().experience.notifications) this.opts.notify?.(title, body, link);
+  }
+
+  /** Emit an event to the UI (used by services outside the agent engine). */
+  emitEvent(e: AgentEvent): void {
+    this.emit(e);
+  }
+
+  briefing(): Promise<Briefing> {
+    return generateBriefing(this);
+  }
+
+  /** Speak a reply with the user's voice settings (no-op when voice is off or unavailable). */
+  speak(text: string, force = false): boolean {
+    const v = this.settings.get().experience.voice;
+    if (!force && !v.enabled) return false;
+    return this.voice.speak(text, { voice: v.voice || undefined, rate: v.rate });
   }
 
   /** The provider selected in Settings → AI. */
@@ -238,10 +370,15 @@ export class FridayApp {
       memory: this.memory,
       projects: this.projects,
       skills: this.skills,
-      parity: this.parity,
       toolchains: this.toolchains,
+      scheduler: this.scheduler,
       logger: this.logger,
       settings: () => this.settings.get(),
+      shortcuts: () => this.shortcuts,
+      challenges: () => this.challenges,
+      renameConversation: (id: string, title: string) => renameConversation(this, id, title),
+      daily: () => this.daily,
+      commandRules: this.commandRules,
     };
   }
 
@@ -504,6 +641,14 @@ export class FridayApp {
   }
 
   async close(): Promise<void> {
+    this.imports?.cancelDistill();
+    this.shortcuts?.cancelAll();
+    this.challenges?.stop();
+    this.triggers?.stop();
+    this.daily?.stop();
+    this.sync?.stop();
+    this.scheduler?.stop();
+    this.voice?.stop();
     this.engine?.stop();
     await this.engine?.waitForIdle();
     try {

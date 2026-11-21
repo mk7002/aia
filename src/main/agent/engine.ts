@@ -9,7 +9,9 @@ import type {
   Task,
   ToolActivity,
   WebSource,
+  ClaudeJobKind,
 } from '@shared/types';
+import { modelForProvider } from '@shared/models';
 import { CancelledError, FridayError, isCancelled, toFridayError } from '../core/errors';
 import type { Logger } from '../core/logger';
 import { redact } from '../core/redact';
@@ -43,6 +45,10 @@ export interface EngineDeps {
   workspaceDir: () => string;
   /** Claude Code (subscription) backend; used when settings.ai.provider === 'claude-code'. */
   claudeCode?: { binary: () => Promise<string | null>; cwd: string; model: () => string };
+  /** The loaded memory chip's name (FRIDAY, JARVIS, …) for messages shown to the user. */
+  assistantName?: () => string;
+  /** Tracks what Claude is working on and the subscription limits it reports. */
+  monitor?: { begin(job: { kind: ClaudeJobKind; title: string; conversationId?: string | null }): () => void; observeRateLimit(info: Record<string, unknown>): void };
 }
 
 export interface SendInput {
@@ -50,6 +56,8 @@ export interface SendInput {
   text: string;
   projectId?: string | null;
   attachments?: string[];
+  /** Skills the user picked in the composer (already validated as enabled). */
+  skills?: Array<{ id: string; name: string }>;
 }
 
 interface Run {
@@ -67,11 +75,17 @@ interface Run {
  */
 export class AgentEngine {
   private runs = new Map<string, Run>();
+  /** Conversations started from the Quick Ask HUD (labelled as such in the Claude activity panel). */
+  private quickAsk = new Set<string>();
 
   constructor(private readonly d: EngineDeps) {}
 
   activeRuns(): string[] {
     return [...this.runs.keys()];
+  }
+
+  private name(): string {
+    return this.d.assistantName?.() ?? 'FRIDAY';
   }
 
   isRunning(conversationId: string): boolean {
@@ -86,9 +100,10 @@ export class AgentEngine {
     if (this.isRunning(input.conversationId))
       throw new FridayError(
         'conflict',
-        'FRIDAY is already working in this conversation. Stop it or wait for it to finish.',
+        `${this.name()} is already working in this conversation. Stop it or wait for it to finish.`,
       );
     const conversation = this.d.conversations.get(input.conversationId);
+    if (conversation.title === 'Quick Ask') this.quickAsk.add(conversation.id);
     const projectId = input.projectId !== undefined ? input.projectId : conversation.projectId;
     if (input.projectId !== undefined && input.projectId !== conversation.projectId)
       this.d.conversations.setProject(conversation.id, input.projectId);
@@ -98,8 +113,10 @@ export class AgentEngine {
       text,
       status: 'complete',
       taskId: null,
+      skills: input.skills?.slice(0, 5),
     });
-    if (conversation.messageCount === 0 || conversation.title === 'New conversation') {
+    // Only placeholder titles are replaced; titles set by the user or by FRIDAY (routines) are kept.
+    if (conversation.messageCount === 0 && ['New conversation', 'Quick Ask', 'Conversation', ''].includes(conversation.title)) {
       const title =
         text
           .split('\n')[0]!
@@ -162,13 +179,20 @@ export class AgentEngine {
     const controller = new AbortController();
     const run: Run = { id: runId, conversationId, controller, done: Promise.resolve() };
     this.runs.set(runId, run);
+    const conv = this.d.conversations.find(conversationId);
+    const title = conv?.title ?? '';
+    const kind: ClaudeJobKind = this.quickAsk.has(conversationId) ? 'quick_ask' : title.startsWith('⏰') ? 'routine' : 'chat';
+    const endJob = this.d.monitor?.begin({ kind, title: !title || title === 'New conversation' || title === 'Quick Ask' ? userMessage.text.slice(0, 80) : title, conversationId });
     run.done = this.execute(run, projectId, userMessage, attachments)
       .catch((err) =>
         this.d.logger.error('system', 'run.crashed', `Agent run crashed: ${(err as Error).message}`, {
           stack: (err as Error).stack,
         }),
       )
-      .finally(() => this.runs.delete(runId));
+      .finally(() => {
+        this.runs.delete(runId);
+        endJob?.();
+      });
     return { runId, done: run.done };
   }
 
@@ -234,6 +258,7 @@ export class AgentEngine {
   ): Promise<void> {
     const { conversations, tasks, logger, registry } = this.d;
     const settings = this.d.services.settings();
+    const chosenModel = modelForProvider(conversations.find(run.conversationId)?.model, settings.ai.provider);
     const signal = run.controller.signal;
     const timeout = setTimeout(
       () =>
@@ -284,7 +309,7 @@ export class AgentEngine {
     try {
       // 1–4. Understand the request and retrieve only relevant context.
       this.phase(run, 'searching_memory');
-      const ctx = await this.d.context.build(userMessage.text, projectId);
+      const ctx = await this.d.context.build(userMessage.text, projectId, { skillIds: (userMessage.skills ?? []).map((s) => s.id) });
       refs = ctx.refs;
       memoryIds = ctx.memoryIds;
       if (refs.length)
@@ -344,9 +369,9 @@ export class AgentEngine {
           name,
           input,
           toolCtx,
-          (req, sig) => {
+          (req, sig, remember) => {
             this.phase(run, 'waiting_approval', req.summary);
-            return this.d.approvals.request(run.id, req, sig);
+            return this.d.approvals.request(run.id, req, sig, remember);
           },
           {
             onStart: (a) => {
@@ -377,7 +402,7 @@ export class AgentEngine {
         await this.runViaClaudeCode({
           run,
           system: ctx.system,
-          prompt: claudeCodePrompt(history, ctx.contextBlock, userMessage.text, attachmentText),
+          prompt: claudeCodePrompt(history, ctx.contextBlock, userMessage.text, attachmentText, this.name()),
           toolSpecs,
           executeTool,
           onText: (t) => textParts.push(t),
@@ -404,7 +429,7 @@ export class AgentEngine {
               `Stopped after ${settings.agent.maxIterations} iterations (the configured limit).`,
               {
                 suggestedAction:
-                  'Review progress, then ask FRIDAY to continue or raise the limit in Settings → Permissions.',
+                  `Review progress, then ask ${this.name()} to continue or raise the limit in Settings → Permissions.`,
                 retryable: true,
               },
             );
@@ -418,7 +443,7 @@ export class AgentEngine {
           try {
             result = await provider.streamResponse(
               {
-                model: settings.ai.model,
+                model: chosenModel ?? settings.ai.model,
                 system: ctx.system,
                 messages: turns,
                 tools: toolSpecs,
@@ -491,7 +516,7 @@ export class AgentEngine {
 
           if (result.stopReason === 'refusal') {
             textParts.push(
-              `_FRIDAY's model declined to continue this request${result.stopDetail ? `: ${result.stopDetail}` : '.'}_`,
+              `_${this.name()}'s model declined to continue this request${result.stopDetail ? `: ${result.stopDetail}` : '.'}_`,
             );
             break;
           }
@@ -503,7 +528,7 @@ export class AgentEngine {
           if (!calls.length) {
             if (result.stopReason === 'max_tokens')
               textParts.push(
-                '_(The response reached the maximum output length and was cut off. Ask FRIDAY to continue, or raise the limit in Settings → AI.)_',
+                `_(The response reached the maximum output length and was cut off. Ask ${this.name()} to continue, or raise the limit in Settings → AI.)_`,
               );
             break;
           }
@@ -682,7 +707,7 @@ export class AgentEngine {
           systemPrompt: `${o.system}\n\n---\n\n${CLAUDE_CODE_TOOL_NOTE}`,
           prompt: o.prompt,
           mcpConfig: bridge.mcpConfig(),
-          model: cc.model() || undefined,
+          model: modelForProvider(this.d.conversations.find(o.run.conversationId)?.model, 'claude-code') ?? (cc.model() || undefined),
           effort: settings.ai.effort,
           maxTurns: settings.agent.maxIterations,
           webResearch: settings.ai.webResearch,
@@ -711,6 +736,7 @@ export class AgentEngine {
             });
           },
           onThinking: () => this.phase(o.run, 'thinking'),
+          onRateLimit: (info) => this.d.monitor?.observeRateLimit(info),
           onToolStart: (name) => {
             o.onTurns(++turns);
             const short = name.replace(`mcp__${BRIDGE_SERVER_NAME}__`, '');
@@ -752,7 +778,7 @@ export class AgentEngine {
           `Stopped after ${settings.agent.maxIterations} turns (the configured limit).`,
           {
             suggestedAction:
-              'Review progress, then ask FRIDAY to continue or raise the limit in Settings → Permissions.',
+              `Review progress, then ask ${this.name()} to continue or raise the limit in Settings → Permissions.`,
             retryable: true,
           },
         );
@@ -831,16 +857,17 @@ export function claudeCodePrompt(
   contextBlock: string,
   text: string,
   attachments: string,
+  assistant = 'FRIDAY',
 ): string {
   const transcript = history
     .map(
       (t) =>
-        `${t.role === 'user' ? 'User' : 'FRIDAY'}: ${t.content
+        `${t.role === 'user' ? 'User' : assistant}: ${t.content
           .map((p) => (p.type === 'text' ? p.text : ''))
           .join('\n')
           .trim()}`,
     )
-    .filter((l) => !/^(User|FRIDAY):\s*$/.test(l))
+    .filter((l) => l.trim() !== 'User:' && l.trim() !== `${assistant}:`)
     .join('\n\n');
   return [
     transcript ? `<conversation_history>\n${transcript}\n</conversation_history>` : '',

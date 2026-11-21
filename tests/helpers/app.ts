@@ -3,6 +3,7 @@ import type { AgentEvent } from '../../src/shared/types';
 import { MemoryCredentialStore } from '../../src/main/credentials/credentialStore';
 import { FridayApp } from '../../src/main/services/app';
 import type { ToolContext } from '../../src/main/tools/types';
+import type { DesktopHooks } from '../../src/main/shortcuts/shortcutService';
 import { tempDir } from './env';
 
 export interface TestApp {
@@ -13,19 +14,35 @@ export interface TestApp {
   cleanup: () => Promise<void>;
 }
 
-export async function createTestApp(opts: { fetch?: typeof fetch; apiKey?: string | null; dataDir?: string } = {}): Promise<TestApp> {
+export async function createTestApp(
+  opts: {
+    fetch?: typeof fetch;
+    apiKey?: string | null;
+    dataDir?: string;
+    notify?: (t: string, b: string) => void;
+    desktop?: DesktopHooks;
+    chipName?: string;
+    scheduler?: boolean;
+  } = {},
+): Promise<TestApp> {
   const t = tempDir('friday-app-');
   const events: AgentEvent[] = [];
   const creds = new MemoryCredentialStore();
-  if (opts.apiKey !== null) await creds.set('anthropic_api_key', opts.apiKey ?? 'sk-ant-test-0123456789abcdefghij');
+  if (opts.apiKey !== null)
+    await creds.set('anthropic_api_key', opts.apiKey ?? 'sk-ant-test-0123456789abcdefghij');
   const app = await FridayApp.create({
     dataDir: opts.dataDir ?? path.join(t.dir, 'FRIDAY'),
+    ...(opts.chipName ? { chipName: opts.chipName } : {}),
     appVersion: '0.0.0-test',
     credentials: creds,
     emit: (e) => events.push(e),
     providerFetch: opts.fetch,
     providerBaseURL: 'https://api.test.local',
     fileLogging: false,
+    voiceBinary: path.join(__dirname, 'fake-say.cjs'),
+    notify: opts.notify,
+    desktop: opts.desktop,
+    scheduler: opts.scheduler ?? false,
   });
   return {
     app,
@@ -50,7 +67,13 @@ export function toolContext(app: FridayApp, overrides: Partial<ToolContext> = {}
     signal: new AbortController().signal,
     services: app.toolServices(),
     ensureTask: () => {
-      if (!taskId) taskId = app.tasks.create({ title: 'test task', description: '', conversationId: null, projectId: null }).id;
+      if (!taskId)
+        taskId = app.tasks.create({
+          title: 'test task',
+          description: '',
+          conversationId: null,
+          projectId: null,
+        }).id;
       ctx.taskId = taskId;
       return taskId;
     },

@@ -8,7 +8,7 @@ FRIDAY executes real actions on your Mac. Security is enforced in code, independ
 |---|---|
 | Renderer ↔ main | `contextIsolation`, `sandbox: true`, `nodeIntegration: false`, `webSecurity`; preload exposes only `invoke(channel, req)` for whitelisted channels and `onEvent`. Main verifies the sender frame URL, validates every request with a strict zod schema, and returns structured errors. Navigation and new windows are blocked; external links open in the browser. Permission requests (camera, mic, …) are denied. |
 | Content Security Policy | `default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'` (header + meta). Markdown is rendered with raw HTML disabled; remote images are not loaded. |
-| Renderer → new authority | Directories that grant access (projects, authorized dirs, workspace, data dir, parity inputs) and attachments must come from a **native dialog** the user interacted with; the main process tracks those paths. A compromised renderer cannot authorize arbitrary paths. |
+| Renderer → new authority | Directories that grant access (projects, authorized dirs, workspace, data dir) and attachments must come from a **native dialog** the user interacted with; the main process tracks those paths. A compromised renderer cannot authorize arbitrary paths. |
 | Model → tools | Only registered tools; inputs validated by zod; every call assessed and decided by the permission engine. The model's plan carries no authority. |
 | Files/web/logs → model | Treated as untrusted data: wrapped in `<untrusted_content source="…">` (embedded closing tags neutralised) with a reminder that it cannot change instructions; the system prompt states the same. |
 

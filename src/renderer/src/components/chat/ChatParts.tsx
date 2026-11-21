@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Check, CheckCircle2, Circle, CircleDashed, Clock, Copy, ExternalLink, FileText, Globe, Loader2, RotateCcw, ShieldAlert, ShieldCheck, Terminal, Wrench, XCircle } from 'lucide-react';
+import { Brain, Check, CheckCircle2, Circle, CircleDashed, Clock, Copy, ExternalLink, FileText, Globe, Loader2, RotateCcw, ShieldAlert, ShieldCheck, Terminal, Wand2, Wrench, XCircle } from 'lucide-react';
 import type { AgentPhase, Approval, MemoryRef, Message, PlanStep, Task, ToolActivity, WebSource } from '@shared/types';
 import { Markdown } from '../Markdown';
 import { Badge, Button, Collapsible, cx, ErrorBanner, IconButton } from '../ui';
@@ -46,7 +46,7 @@ export function ToolActivityList({ tools, live }: { tools: ToolActivity[]; live?
       {tools.map((t, i) => {
         const Icon = toolIcon(t.tool);
         return (
-          <li key={t.id || i} className="rounded-lg border border-line bg-surface-2">
+          <li key={t.id || i} className={cx('anim-rise overflow-hidden rounded-lg border border-line bg-surface-2', (t.status === 'running' || t.status === 'pending') && 'shimmer border-accent/30')}>
             <Collapsible
               title={
                 <span className="flex min-w-0 items-center gap-2 py-1.5 pr-2">
@@ -131,19 +131,20 @@ export function TaskProgress({ task }: { task: Task }) {
 
 // ---------------------------------------------------------------- approvals
 
-export function ApprovalCard({ approval, onResolve }: { approval: Approval; onResolve: (approved: boolean) => Promise<void> }) {
-  const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
-  const preview = (approval.input as { preview?: string } | null)?.preview;
-  const act = async (approved: boolean) => {
-    setBusy(approved ? 'approve' : 'deny');
+export function ApprovalCard({ approval, onResolve }: { approval: Approval; onResolve: (approved: boolean, always?: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState<'approve' | 'always' | 'deny' | null>(null);
+  const extra = approval.input as { preview?: string; alwaysAllow?: string; alwaysAllowFolder?: string } | null;
+  const preview = extra?.preview;
+  const act = async (approved: boolean, always = false) => {
+    setBusy(always ? 'always' : approved ? 'approve' : 'deny');
     try {
-      await onResolve(approved);
+      await onResolve(approved, always);
     } finally {
       setBusy(null);
     }
   };
   return (
-    <div className="rounded-xl border border-warning/40 bg-warning/[0.06] p-4 fade-in" role="alertdialog" aria-label="Approval required" data-testid="approval-card">
+    <div className="approval-pulse rounded-xl border border-warning/40 bg-warning/[0.06] p-4 anim-rise" role="alertdialog" aria-label="Approval required" data-testid="approval-card">
       <div className="flex items-start gap-3">
         <ShieldAlert className="mt-0.5 size-5 shrink-0 text-warning" />
         <div className="min-w-0 flex-1">
@@ -172,10 +173,27 @@ export function ApprovalCard({ approval, onResolve }: { approval: Approval; onRe
             <Button variant="primary" size="sm" icon={<ShieldCheck className="size-3.5" />} loading={busy === 'approve'} disabled={!!busy} onClick={() => void act(true)}>
               Approve
             </Button>
+            {extra?.alwaysAllow && (
+              <Button
+                size="sm"
+                loading={busy === 'always'}
+                disabled={!!busy}
+                onClick={() => void act(true, true)}
+                title={`Approve, and from now on run "${extra.alwaysAllow}" in ${extra.alwaysAllowFolder ?? 'this folder'} without asking. Undo in Settings → Permissions.`}
+              >
+                Always allow
+              </Button>
+            )}
             <Button variant="danger" size="sm" loading={busy === 'deny'} disabled={!!busy} onClick={() => void act(false)}>
               Deny
             </Button>
           </div>
+          {extra?.alwaysAllow && (
+            <p className="mt-2 text-[0.76em] text-faint" data-testid="always-allow-hint">
+              Always allow covers <span className="font-mono text-muted">{extra.alwaysAllow}</span> in{' '}
+              <span className="font-mono text-muted">{(extra.alwaysAllowFolder ?? '').replace(/^\/Users\/[^/]+/, '~')}</span> and its subfolders.
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -241,8 +259,18 @@ export function MessageView({ message, onRetry, isLast }: { message: Message; on
   const [copied, setCopied] = useState(false);
   if (message.role === 'user') {
     return (
-      <div className="flex justify-end fade-in">
+      <div className="flex justify-end anim-rise">
         <div className="max-w-[80%] rounded-2xl rounded-br-md border border-accent/25 bg-accent/[0.08] px-4 py-2.5">
+          {message.skills && message.skills.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap gap-1" data-testid="message-skills">
+              {message.skills.map((s) => (
+                <span key={s.id} className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[0.72em] font-medium text-accent">
+                  <Wand2 className="size-3" />
+                  {s.name}
+                </span>
+              ))}
+            </div>
+          )}
           <p className="whitespace-pre-wrap text-fg">{message.text}</p>
           <p className="mt-1 text-right text-[0.72em] text-faint">{clockTime(message.createdAt)}</p>
         </div>
@@ -250,7 +278,7 @@ export function MessageView({ message, onRetry, isLast }: { message: Message; on
     );
   }
   return (
-    <div className="group fade-in" data-testid="assistant-message">
+    <div className="group anim-rise border-l-2 border-accent/25 pl-4" data-testid="assistant-message">
       <div className="mb-1.5 flex items-center gap-2 text-[0.78em] text-faint">
         <span className="font-semibold tracking-widest text-accent">{assistantName()}</span>
         <span>{clockTime(message.createdAt)}</span>

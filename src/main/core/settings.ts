@@ -39,9 +39,21 @@ export const DEFAULT_SETTINGS: Settings = {
     gitWrite: 'ask',
   },
   agent: { maxIterations: 40, taskTimeoutMs: 30 * 60_000, commandTimeoutMs: 10 * 60_000, maxToolRetries: 3 },
-  appearance: { theme: 'dark', accent: 'cyan', fontSize: 'medium', sidebarCollapsed: false },
+  appearance: { theme: 'dark', accent: 'cyan', customAccent: '#10b981', fontSize: 'medium', sidebarCollapsed: false },
   logs: { retentionDays: 30 },
   backup: { autoBackupDir: '', frequency: 'daily', keep: 10 },
+  experience: {
+    addressAs: '',
+    animations: 'full',
+    bootSequence: true,
+    voice: { enabled: false, voice: '', rate: 190 },
+    quickAskShortcut: 'Alt+Space',
+    notifications: true,
+  },
+  sync: {
+    claudeCode: { enabled: false, dir: '', intervalMinutes: 15, autoPropose: false },
+    claudeAi: { enabled: false, watchDir: '' },
+  },
 };
 
 const permissionMode = z.enum(['allow', 'ask', 'deny']);
@@ -87,7 +99,8 @@ export const SettingsSchema = z.object({
   }),
   appearance: z.object({
     theme: z.enum(['dark', 'light']),
-    accent: z.enum(['cyan', 'blue', 'violet']),
+    accent: z.enum(['cyan', 'blue', 'violet', 'custom']),
+    customAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Custom accent must be a colour like #10b981'),
     fontSize: z.enum(['small', 'medium', 'large']),
     sidebarCollapsed: z.boolean(),
   }),
@@ -96,6 +109,22 @@ export const SettingsSchema = z.object({
     autoBackupDir: z.string().max(1024),
     frequency: z.enum(['off', 'daily', 'weekly']),
     keep: z.number().int().min(1).max(365),
+  }),
+  experience: z.object({
+    addressAs: z.string().trim().max(40),
+    animations: z.enum(['full', 'reduced', 'off']),
+    bootSequence: z.boolean(),
+    voice: z.object({
+      enabled: z.boolean(),
+      voice: z.string().max(80).regex(/^[\p{L}\p{N} ()._-]*$/u, 'Invalid voice name'),
+      rate: z.number().int().min(90).max(400),
+    }),
+    quickAskShortcut: z.string().max(40).regex(/^([A-Za-z0-9]+(\+[A-Za-z0-9]+)*)?$/, 'Invalid shortcut'),
+    notifications: z.boolean(),
+  }),
+  sync: z.object({
+    claudeCode: z.object({ enabled: z.boolean(), dir: z.string().max(1024), intervalMinutes: z.number().int().min(1).max(1440), autoPropose: z.boolean() }),
+    claudeAi: z.object({ enabled: z.boolean(), watchDir: z.string().max(1024) }),
   }),
 });
 

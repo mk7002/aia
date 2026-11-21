@@ -1,136 +1,95 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3, RefreshCw, Table2 } from 'lucide-react';
+import { ai } from '../lib/assistant';
+import { BarChart3, CalendarDays, Clock3, Database, Info, RefreshCw, Sigma, Zap } from 'lucide-react';
 import type { TokenTotals, UsageSummary } from '@shared/types';
+import { ClaudeNow } from '../components/ClaudeActivity';
+import { AreaChart, compact, Delta, MIX_COLORS, MixBar, RankBars, Sparkline } from '../components/charts';
 import { useApp } from '../state/store';
 import { call, errorInfo } from '../lib/api';
 import { dateTime } from '../lib/format';
-import { Button, Card, EmptyState, ErrorBanner, PageHeader, Spinner } from '../components/ui';
+import { Button, Card, cx, EmptyState, ErrorBanner, PageHeader, Segmented, Spinner } from '../components/ui';
 import type { FridayErrorInfo } from '@shared/types';
 
-/** 1234 → "1.2k", 4_560_000 → "4.6M". */
-export function compact(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
-  return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 2 : 1)}M`;
+export { compact };
+
+export const totalOf = (t: TokenTotals) => t.inputTokens + t.outputTokens;
+const sum = (rows: TokenTotals[]): TokenTotals =>
+  rows.reduce((a, r) => ({ inputTokens: a.inputTokens + r.inputTokens, outputTokens: a.outputTokens + r.outputTokens, cacheReadTokens: a.cacheReadTokens + r.cacheReadTokens, cacheWriteTokens: a.cacheWriteTokens + r.cacheWriteTokens, calls: a.calls + r.calls }), {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    calls: 0,
+  });
+export const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+/** Period comparisons derived from the 14-day series (oldest first). */
+export function periodStats(daily: UsageSummary['daily']) {
+  const today = daily.at(-1);
+  const yesterday = daily.at(-2);
+  const last7 = sum(daily.slice(-7));
+  const prev7 = sum(daily.slice(-14, -7));
+  return { today: today ? totalOf(today) : 0, yesterday: yesterday ? totalOf(yesterday) : 0, last7: totalOf(last7), prev7: totalOf(prev7) };
 }
 
-const total = (t: TokenTotals) => t.inputTokens + t.outputTokens;
-
-function StatTile({ label, t }: { label: string; t: TokenTotals }) {
+function KpiTile({ label, icon: Icon, value, sub, children, testId }: { label: string; icon: typeof Zap; value: string; sub: React.ReactNode; children?: React.ReactNode; testId: string }) {
   return (
-    <div className="rounded-xl border border-line bg-surface p-4" data-testid={`usage-${label}`}>
-      <div className="text-[0.8em] text-muted">{label}</div>
-      <div className="mt-1.5 text-[1.7em] font-semibold tabular-nums text-fg">{compact(total(t))}</div>
-      <div className="mt-1 text-[0.76em] tabular-nums text-faint">
-        {compact(t.inputTokens)} in · {compact(t.outputTokens)} out{t.cacheReadTokens ? ` · ${compact(t.cacheReadTokens)} cached` : ''} · {t.calls} call{t.calls === 1 ? '' : 's'}
+    <div className="panel panel-hover rounded-2xl p-4" data-testid={testId}>
+      <div className="flex items-center gap-2 text-[0.8em] text-muted">
+        <span className="icon-tile size-7">
+          <Icon className="size-3.5" />
+        </span>
+        {label}
       </div>
-    </div>
-  );
-}
-
-/** Single-series bar chart of daily tokens (input + output), hover for the breakdown. */
-function DailyChart({ daily }: { daily: UsageSummary['daily'] }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const W = 720;
-  const H = 200;
-  const pad = { top: 12, right: 8, bottom: 26, left: 44 };
-  const innerW = W - pad.left - pad.right;
-  const innerH = H - pad.top - pad.bottom;
-  const max = Math.max(1, ...daily.map(total));
-  // Round the axis maximum to a tidy value.
-  const magnitude = 10 ** Math.floor(Math.log10(max));
-  const niceMax = Math.ceil(max / magnitude) * magnitude;
-  const slot = innerW / daily.length;
-  const barW = Math.min(28, slot - 2); // ≥2px gap between bars
-  const y = (v: number) => pad.top + innerH - (v / niceMax) * innerH;
-  const label = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-
-  return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Tokens per day for the last 14 days">
-        {[0, 0.5, 1].map((f) => (
-          <g key={f}>
-            <line x1={pad.left} x2={W - pad.right} y1={y(niceMax * f)} y2={y(niceMax * f)} stroke="var(--border)" strokeWidth={1} />
-            <text x={pad.left - 8} y={y(niceMax * f) + 4} textAnchor="end" fontSize={11} fill="var(--text-faint)">
-              {compact(niceMax * f)}
-            </text>
-          </g>
-        ))}
-        {daily.map((d, i) => {
-          const v = total(d);
-          const h = Math.max(v > 0 ? 2 : 0, (v / niceMax) * innerH);
-          const x = pad.left + i * slot + (slot - barW) / 2;
-          const top = pad.top + innerH - h;
-          const r = Math.min(4, h, barW / 2);
-          // Rounded data end, square at the baseline.
-          const path = h > 0 ? `M${x},${pad.top + innerH} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${pad.top + innerH} Z` : '';
-          return (
-            <g key={d.date} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
-              <rect x={pad.left + i * slot} y={pad.top} width={slot} height={innerH} fill="transparent" />
-              {path && <path d={path} fill="var(--accent)" opacity={hover === null || hover === i ? 1 : 0.45} />}
-              {(i % 2 === 1 || daily.length <= 7) && (
-                <text x={pad.left + i * slot + slot / 2} y={H - 8} textAnchor="middle" fontSize={11} fill="var(--text-faint)">
-                  {label(d.date)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-      {hover !== null && daily[hover] && (
-        <div
-          className="pointer-events-none absolute top-0 z-10 rounded-lg border border-line-strong bg-elevated px-3 py-2 text-[0.8em] shadow-panel"
-          style={{ left: `${((pad.left + hover * slot + slot / 2) / W) * 100}%`, transform: 'translateX(-50%)' }}
-          role="tooltip"
-        >
-          <div className="font-medium text-fg">{label(daily[hover].date)}</div>
-          <div className="tabular-nums text-muted">{total(daily[hover]).toLocaleString()} tokens</div>
-          <div className="tabular-nums text-faint">
-            {daily[hover].inputTokens.toLocaleString()} in · {daily[hover].outputTokens.toLocaleString()} out
-          </div>
-          {daily[hover].cacheReadTokens > 0 && <div className="tabular-nums text-faint">{daily[hover].cacheReadTokens.toLocaleString()} cached reads</div>}
-          <div className="text-faint">{daily[hover].calls} call{daily[hover].calls === 1 ? '' : 's'}</div>
-        </div>
-      )}
+      <div className="mt-3 flex items-end justify-between gap-2">
+        <div className="text-[1.9em] font-semibold leading-none tracking-tight tabular-nums text-fg">{value}</div>
+        {children}
+      </div>
+      <div className="mt-2.5 min-h-5">{sub}</div>
     </div>
   );
 }
 
 function TotalsTable({ rows, first }: { rows: Array<TokenTotals & { key: string; label: string; sub?: string }>; first: string }) {
   return (
-    <table className="w-full text-[0.86em]">
-      <thead className="text-left text-muted">
-        <tr>
-          <th className="pb-2 font-medium">{first}</th>
-          <th className="pb-2 pl-4 text-right font-medium">Input</th>
-          <th className="pb-2 pl-4 text-right font-medium">Output</th>
-          <th className="pb-2 pl-4 text-right font-medium">Cached</th>
-          <th className="pb-2 pl-4 text-right font-medium">Calls</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-line">
-        {rows.map((r) => (
-          <tr key={r.key}>
-            <td className="max-w-[260px] truncate py-1.5 text-fg" title={r.label}>
-              {r.label}
-              {r.sub && <span className="ml-1.5 text-faint">{r.sub}</span>}
-            </td>
-            <td className="py-1.5 pl-4 text-right tabular-nums text-muted">{r.inputTokens.toLocaleString()}</td>
-            <td className="py-1.5 pl-4 text-right tabular-nums text-muted">{r.outputTokens.toLocaleString()}</td>
-            <td className="py-1.5 pl-4 text-right tabular-nums text-faint">{r.cacheReadTokens.toLocaleString()}</td>
-            <td className="py-1.5 pl-4 text-right tabular-nums text-faint">{r.calls}</td>
+    <div className="overflow-hidden rounded-xl border border-line">
+      <table className="w-full text-[0.86em]">
+        <thead className="bg-surface-3/50 text-left text-[0.92em] text-muted">
+          <tr>
+            <th className="px-3 py-2 font-medium">{first}</th>
+            <th className="px-3 py-2 text-right font-medium">Input</th>
+            <th className="px-3 py-2 text-right font-medium">Output</th>
+            <th className="px-3 py-2 text-right font-medium">Cached</th>
+            <th className="px-3 py-2 text-right font-medium">Calls</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {rows.map((r) => (
+            <tr key={r.key} className="hover:bg-surface-3/30">
+              <td className="max-w-[260px] truncate px-3 py-1.5 text-fg" title={r.label}>
+                {r.label}
+                {r.sub && <span className="ml-1.5 text-faint">{r.sub}</span>}
+              </td>
+              <td className="px-3 py-1.5 text-right tabular-nums text-muted">{r.inputTokens.toLocaleString()}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums text-muted">{r.outputTokens.toLocaleString()}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums text-faint">{r.cacheReadTokens.toLocaleString()}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums text-faint">{r.calls}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
+
+type Metric = 'total' | 'inputTokens' | 'outputTokens';
 
 export function UsageScreen() {
   const { navigate, loadMessages, settings, info } = useApp();
   const [data, setData] = useState<UsageSummary | null>(null);
   const [error, setError] = useState<FridayErrorInfo | null>(null);
-  const [asTable, setAsTable] = useState(false);
+  const [view, setView] = useState<'chart' | 'table'>('chart');
+  const [metric, setMetric] = useState<Metric>('total');
   const load = useCallback(async () => {
     try {
       setData(await call('usage:summary'));
@@ -143,75 +102,148 @@ export function UsageScreen() {
     void load();
   }, [load]);
   const subscription = settings?.ai.provider === 'claude-code';
-  const dailyRows = useMemo(() => (data?.daily ?? []).slice().reverse().map((d) => ({ ...d, key: d.date, label: d.date })), [data]);
+  const dailyRows = useMemo(() => (data?.daily ?? []).slice().reverse().map((d) => ({ ...d, key: d.date, label: dayLabel(d.date) })), [data]);
+  const points = useMemo(
+    () =>
+      (data?.daily ?? []).map((d) => ({
+        key: d.date,
+        label: dayLabel(d.date),
+        value: metric === 'total' ? totalOf(d) : d[metric],
+        detail: (
+          <>
+            <div>{d.inputTokens.toLocaleString()} input · {d.outputTokens.toLocaleString()} output</div>
+            {d.cacheReadTokens > 0 && <div className="text-faint">{d.cacheReadTokens.toLocaleString()} cached reads</div>}
+            <div className="text-faint">{d.calls} call{d.calls === 1 ? '' : 's'}</div>
+          </>
+        ),
+      })),
+    [data, metric],
+  );
 
   if (error) return <div className="p-8"><ErrorBanner error={error} onRetry={() => void load()} /></div>;
-  if (!data) return <div className="p-8"><Spinner /></div>;
+  if (!data) return <div className="grid h-full place-items-center"><Spinner /></div>;
+  const p = periodStats(data.daily);
+  const m30 = data.last30Days;
+  const cacheShare = m30.cacheReadTokens + m30.inputTokens > 0 ? Math.round((m30.cacheReadTokens / (m30.cacheReadTokens + m30.inputTokens)) * 100) : 0;
+  const perCall = m30.calls ? Math.round(totalOf(m30) / m30.calls) : 0;
 
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader
-        title="Token usage"
-        subtitle={`Tokens used by ${info?.chip.name ?? 'this chip'}, recorded from every model response${data.since ? ` since ${dateTime(data.since)}` : ''}. Each memory chip keeps its own count.`}
+        title="Usage"
+        subtitle={`Claude right now, plus tokens used by ${info?.chip.name ?? 'this chip'}${data.since ? ` since ${dateTime(data.since)}` : ''}. Each memory chip keeps its own count.`}
         actions={<Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>Refresh</Button>}
       />
-      <div className="mx-auto max-w-5xl space-y-6 p-8">
-        <div className="grid grid-cols-4 gap-3">
-          <StatTile label="Today" t={data.today} />
-          <StatTile label="Last 7 days" t={data.last7Days} />
-          <StatTile label="Last 30 days" t={data.last30Days} />
-          <StatTile label="All time" t={data.allTime} />
+      <div className="stagger mx-auto max-w-[1400px] space-y-4 px-8 pb-10">
+        <ClaudeNow />
+
+        <h2 className="pt-4 text-[0.72em] font-semibold uppercase tracking-[0.14em] text-faint">Tokens</h2>
+        <div className="grid grid-cols-4 gap-4">
+          <KpiTile testId="usage-Today" label="Today" icon={Zap} value={compact(p.today)} sub={<Delta now={p.today} before={p.yesterday} label="vs yesterday" />}>
+            <Sparkline values={data.daily.map(totalOf)} />
+          </KpiTile>
+          <KpiTile testId="usage-Last 7 days" label="Last 7 days" icon={CalendarDays} value={compact(p.last7)} sub={<Delta now={p.last7} before={p.prev7} label="vs previous 7 days" />}>
+            <Sparkline values={data.daily.slice(-7).map(totalOf)} />
+          </KpiTile>
+          <KpiTile testId="usage-Last 30 days" label="Last 30 days" icon={Clock3} value={compact(totalOf(m30))} sub={<span className="text-[0.78em] text-faint">{m30.calls} calls · ~{compact(perCall)} per call</span>} />
+          <KpiTile testId="usage-All time" label="All time" icon={Sigma} value={compact(totalOf(data.allTime))} sub={<span className="text-[0.78em] text-faint">{data.allTime.calls} calls{data.since ? ` since ${new Date(data.since).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}</span>} />
         </div>
 
-        <p className="rounded-lg border border-line bg-surface-2 p-3 text-[0.84em] text-muted">
-          {subscription
-            ? 'You are using your Claude subscription through Claude Code: these tokens count toward your plan’s usage limits, which reset on a rolling window. Claude Code does not report how much of the limit remains — when it is reached FRIDAY shows a “usage limit reached” message.'
-            : 'You are using an Anthropic API key: API usage is billed per token. Check exact costs and set spend limits in the Anthropic Console — figures here are FRIDAY’s own count of tokens, not a bill.'}{' '}
-          “Cached” tokens are prompt content re-read from cache, which is cheaper than fresh input.
-        </p>
+        <div className="grid grid-cols-12 gap-4">
+          <Card
+            className="col-span-12 lg:col-span-8"
+            title="Tokens per day"
+            subtitle="Last 14 days · hover or focus and use ← → for details"
+            actions={
+              <>
+                {view === 'chart' && (
+                  <Segmented
+                    label="Metric"
+                    value={metric}
+                    onChange={setMetric}
+                    options={[
+                      { value: 'total', label: 'Total' },
+                      { value: 'inputTokens', label: 'Input' },
+                      { value: 'outputTokens', label: 'Output' },
+                    ]}
+                  />
+                )}
+                <Segmented label="View" value={view} onChange={setView} options={[{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }]} />
+              </>
+            }
+          >
+            {data.allTime.calls === 0 ? (
+              <EmptyState icon={<BarChart3 className="size-5" />} title="No usage yet">Token counts appear here after {ai()} answers its first message.</EmptyState>
+            ) : view === 'table' ? (
+              <TotalsTable rows={dailyRows} first="Day" />
+            ) : (
+              <AreaChart points={points} ariaLabel={`${metric === 'total' ? 'Total' : metric === 'inputTokens' ? 'Input' : 'Output'} tokens per day for the last 14 days`} />
+            )}
+          </Card>
 
-        <Card
-          title="Tokens per day (last 14 days)"
-          actions={
-            <Button size="sm" variant="ghost" icon={asTable ? <BarChart3 className="size-3.5" /> : <Table2 className="size-3.5" />} onClick={() => setAsTable(!asTable)}>
-              {asTable ? 'Chart' : 'Table'}
-            </Button>
-          }
-        >
-          {data.allTime.calls === 0 ? (
-            <EmptyState icon={<BarChart3 className="size-5" />} title="No usage yet">Token counts appear here after FRIDAY answers its first message.</EmptyState>
-          ) : asTable ? (
-            <TotalsTable rows={dailyRows} first="Day" />
-          ) : (
-            <DailyChart daily={data.daily} />
-          )}
-        </Card>
+          <Card className="col-span-12 lg:col-span-4" title="Token mix" subtitle="Last 30 days">
+            {totalOf(m30) + m30.cacheReadTokens === 0 ? (
+              <p className="text-[0.88em] text-faint">No usage in the last 30 days.</p>
+            ) : (
+              <>
+                <MixBar
+                  parts={[
+                    { key: 'input', label: 'Input', value: m30.inputTokens, color: MIX_COLORS.input, note: 'fresh prompt' },
+                    { key: 'output', label: 'Output', value: m30.outputTokens, color: MIX_COLORS.output, note: 'Claude’s replies' },
+                    { key: 'cached', label: 'Cached reads', value: m30.cacheReadTokens, color: MIX_COLORS.cached, note: 'cheaper' },
+                  ]}
+                />
+                <div className="mt-5 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-line bg-surface-3/40 p-3">
+                    <div className="flex items-center gap-1.5 text-[0.74em] text-faint">
+                      <Database className="size-3" />
+                      Cache hit rate
+                    </div>
+                    <div className="mt-1 text-[1.3em] font-semibold tabular-nums text-fg">{cacheShare}%</div>
+                  </div>
+                  <div className="rounded-xl border border-line bg-surface-3/40 p-3">
+                    <div className="flex items-center gap-1.5 text-[0.74em] text-faint">
+                      <Zap className="size-3" />
+                      Model calls
+                    </div>
+                    <div className="mt-1 text-[1.3em] font-semibold tabular-nums text-fg">{m30.calls}</div>
+                  </div>
+                </div>
+              </>
+            )}
+          </Card>
 
-        <div className="grid grid-cols-2 gap-6">
-          <Card title="By model">
+          <Card className="col-span-12 lg:col-span-6" title="By model" subtitle="All time">
             {data.byModel.length === 0 ? (
               <p className="text-[0.88em] text-faint">No usage yet.</p>
             ) : (
-              <TotalsTable rows={data.byModel.map((m) => ({ ...m, key: `${m.provider}:${m.model}`, label: m.model, sub: m.provider === 'claude-code' ? 'via Claude Code' : 'API' }))} first="Model" />
+              <RankBars rows={data.byModel.map((m) => ({ key: `${m.provider}:${m.model}`, label: m.model, sub: m.provider === 'claude-code' ? 'via Claude Code' : 'API', value: totalOf(m) }))} />
             )}
           </Card>
-          <Card title="Top conversations">
+          <Card className="col-span-12 lg:col-span-6" title="Top conversations" subtitle="By tokens used">
             {data.byConversation.length === 0 ? (
               <p className="text-[0.88em] text-faint">No usage yet.</p>
             ) : (
-              <ul className="divide-y divide-line text-[0.86em]">
-                {data.byConversation.map((c) => (
-                  <li key={c.conversationId}>
-                    <button type="button" className="flex w-full items-center gap-3 py-1.5 text-left hover:text-accent" onClick={() => (navigate({ name: 'chat', conversationId: c.conversationId }), void loadMessages(c.conversationId))}>
-                      <span className="min-w-0 flex-1 truncate text-fg">{c.title}</span>
-                      <span className="tabular-nums text-muted">{compact(total(c))}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <RankBars
+                rows={data.byConversation.slice(0, 6).map((c) => ({ key: c.conversationId, label: c.title, value: totalOf(c) }))}
+                onPick={(id) => {
+                  navigate({ name: 'chat', conversationId: id });
+                  void loadMessages(id);
+                }}
+              />
             )}
           </Card>
         </div>
+
+        <p className={cx('flex items-start gap-2 px-1 text-[0.8em] text-faint')}>
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            {subscription
+              ? 'You’re using your Claude subscription through Claude Code: these tokens count toward the plan limits above (a 5-hour session window and a weekly window, shared with claude.ai and Claude Code).'
+              : 'You’re using an Anthropic API key: usage is billed per token. Check exact costs and set spend limits in the Anthropic Console — figures here are FRIDAY’s own count, not a bill.'}{' '}
+            “Cached reads” are prompt content re-read from cache, which is cheaper than fresh input.
+          </span>
+        </p>
       </div>
     </div>
   );

@@ -46,6 +46,9 @@ export class KvRepo {
       .prepare('INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at')
       .run(key, JSON.stringify(value), nowIso());
   }
+  delete(key: string): void {
+    this.db.prepare('DELETE FROM kv WHERE key = ?').run(key);
+  }
 }
 
 // ============================================================ conversations & messages
@@ -55,12 +58,15 @@ interface MessageMeta {
   sources?: Message['sources'];
   memoryRefs?: Message['memoryRefs'];
   usage?: Message['usage'];
+  skills?: Message['skills'];
 }
 
 const toConversation = (r: Row): Conversation => ({
   id: str(r.id),
   title: str(r.title),
   projectId: strOrNull(r.project_id),
+  source: strOrNull(r.source),
+  model: strOrNull(r.model),
   createdAt: str(r.created_at),
   updatedAt: str(r.updated_at),
   messageCount: r.message_count == null ? undefined : Number(r.message_count),
@@ -126,9 +132,59 @@ export class ConversationRepo {
     return (this.db.prepare(sql).all(...params, limit, offset) as Row[]).map(toConversation);
   }
 
-  rename(id: string, title: string): Conversation {
-    this.db.prepare('UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?').run(title, nowIso(), id);
+  /**
+   * Import a conversation from another app in one transaction, keeping original timestamps.
+   * Returns null when (source, externalId) was already imported.
+   */
+  importConversation(c: { source: string; externalId: string; title: string; createdAt: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string; createdAt: string }> }): Conversation | null {
+    const exists = this.db.prepare('SELECT id FROM conversations WHERE source = ? AND external_id = ?').get(c.source, c.externalId);
+    if (exists) return null;
+    const id = newId();
+    const tx = this.db.transaction(() => {
+      this.db
+        .prepare('INSERT INTO conversations (id, title, project_id, created_at, updated_at, source, external_id) VALUES (?, ?, NULL, ?, ?, ?, ?)')
+        .run(id, c.title, c.createdAt, c.updatedAt, c.source, c.externalId);
+      const ins = this.db.prepare("INSERT INTO messages (id, conversation_id, role, text, status, error, task_id, meta, created_at) VALUES (?, ?, ?, ?, 'complete', NULL, NULL, '{}', ?)");
+      for (const m of c.messages) ins.run(newId(), id, m.role, m.text, m.createdAt);
+    });
+    tx();
     return this.get(id);
+  }
+
+  /** Imported conversations, newest first. */
+  /**
+   * Insert an imported conversation, or refresh it if it has grown since the last import
+   * (used by live sync). Messages are replaced wholesale; FTS is kept in step by triggers.
+   */
+  upsertImported(c: { source: string; externalId: string; title: string; createdAt: string; updatedAt: string; messages: Array<{ role: 'user' | 'assistant'; text: string; createdAt: string }> }): { id: string; change: 'inserted' | 'updated' | 'unchanged' } {
+    const row = this.db.prepare('SELECT id FROM conversations WHERE source = ? AND external_id = ?').get(c.source, c.externalId) as { id: string } | undefined;
+    if (!row) return { id: this.importConversation(c)!.id, change: 'inserted' };
+    const cur = this.db.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE conversation_id = ?').get(row.id) as { n: number; last: string | null };
+    const lastText = (this.db.prepare('SELECT text FROM messages WHERE conversation_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(row.id) as { text: string } | undefined)?.text;
+    if (cur.n === c.messages.length && lastText === c.messages.at(-1)?.text) return { id: row.id, change: 'unchanged' };
+    const tx = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(row.id);
+      const ins = this.db.prepare("INSERT INTO messages (id, conversation_id, role, text, status, error, task_id, meta, created_at) VALUES (?, ?, ?, ?, 'complete', NULL, NULL, '{}', ?)");
+      for (const m of c.messages) ins.run(newId(), row.id, m.role, m.text, m.createdAt);
+      this.db.prepare('UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?').run(c.title, c.updatedAt, row.id);
+    });
+    tx();
+    return { id: row.id, change: 'updated' };
+  }
+
+  imported(limit = 1000): Conversation[] {
+    return (this.db.prepare('SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count FROM conversations c WHERE c.source IS NOT NULL ORDER BY c.updated_at DESC LIMIT ?').all(limit) as Row[]).map(toConversation);
+  }
+
+  /** `touch: false` keeps the conversation's place in the recent list (a manual rename isn't new activity). */
+  rename(id: string, title: string, opts: { touch?: boolean } = {}): Conversation {
+    if (opts.touch === false) this.db.prepare('UPDATE conversations SET title = ? WHERE id = ?').run(title, id);
+    else this.db.prepare('UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?').run(title, nowIso(), id);
+    return this.get(id);
+  }
+
+  setModel(id: string, model: string | null): void {
+    this.db.prepare('UPDATE conversations SET model = ? WHERE id = ?').run(model, id);
   }
 
   setProject(id: string, projectId: string | null): void {
@@ -149,7 +205,7 @@ export class ConversationRepo {
 
   addMessage(m: Omit<Message, 'id' | 'createdAt'> & { id?: string; createdAt?: string }): Message {
     const id = m.id ?? newId();
-    const meta: MessageMeta = { tools: m.tools, sources: m.sources, memoryRefs: m.memoryRefs, usage: m.usage };
+    const meta: MessageMeta = { tools: m.tools, sources: m.sources, memoryRefs: m.memoryRefs, usage: m.usage, skills: m.skills?.length ? m.skills : undefined };
     this.db
       .prepare('INSERT INTO messages (id, conversation_id, role, text, status, error, task_id, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, m.conversationId, m.role, m.text, m.status, m.error ? JSON.stringify(m.error) : null, m.taskId, JSON.stringify(meta), m.createdAt ?? nowIso());

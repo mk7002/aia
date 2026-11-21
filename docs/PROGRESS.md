@@ -45,7 +45,6 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
 - ✅ Project creation in workspace (refuses non-empty dirs), inspect, technology/command detection, indexing with .gitignore
 - ✅ Toolchain detection with actionable hints; login-shell PATH adoption
 - ✅ Build/test/fix loop verified end-to-end with a scripted model and real `npm test` runs
-- ✅ SDK parity analyzer with evidence, alias search, statuses, Markdown/JSON/CSV export, UI screen
 - 🟡 Debugging, code review, test-case generation: provided as skills + tools (model-driven; not exercised live)
 
 ## Phase 7 · Skills
@@ -69,10 +68,54 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
 - ✅ README, ARCHITECTURE, SECURITY, DEVELOPMENT, TROUBLESHOOTING, backup & migration guide, sample config, setup script, implementation report
 - ⏳ Code signing / notarization (not attempted)
 
+## Phase 11 · Import from Claude
+- ✅ claude.ai export importer (zip / folder / conversations.json; projects → knowledge)
+- ✅ Claude Code importer (~/.claude transcripts, per-project memory notes, CLAUDE.md)
+- ✅ Idempotent conversation import with original timestamps (schema v4: `source`, `external_id`)
+- ✅ Distillation into *proposed* memories via API or Claude Code `--json-schema`; Keep/Discard review UI
+- ✅ Tests: 16 new (parsers, idempotency, redaction, distill via both providers, cancel, rate limit, IPC picker enforcement, UI); verified read-only against a real ~/.claude
+- ✅ Live sync: incremental Claude Code sync (mtime-tracked, grown chats refreshed, notes updated), watched folder for claude.ai export zips, optional auto-propose for idle chats; Live sync tab; verified against a real ~/.claude (14 sessions in 0.47 s, unchanged re-sync 1 ms)
+- ⏳ Not tested against a real claude.ai export zip (format taken from the documented export layout; parser is defensive)
+
+## Phase 12 · General audience
+- ✅ SDK parity analyzer removed (screen, tool, IPC, built-in skill, tests; DB table dropped in migration v6). Unedited copies of the old skill are removed from existing chips; edited copies are kept as the user's own.
+- ✅ New everyday skills: Correct Grammar, Draft an Email, Summarize a Document, Translate, Plan My Day, Research a Topic (replaces Research Technical Documentation)
+- ✅ Retired developer-only skills: Analyze Codebase, Generate Test Cases, Review Code Changes, Analyze Error Logs, Generate Project Documentation (unedited copies removed from existing chips; edited copies kept)
+
+## Phase 13 · Shortcuts
+- ✅ Shortcut engine (12 step types, variables, inputs incl. git branches, per-shortcut folder, continue-on-error, cancel, run history, tasks + activity)
+- ✅ Review-before-run trust model bound to the definition hash; policy limits still enforced; input values can't become option flags
+- ✅ Shortcuts screen (tiles, editor with step library, review, inputs, live progress, result with Show in Finder), Dashboard pins, ⌘K, chat tools (list_shortcuts / run_shortcut with approval), AI drafting
+- ✅ Tests: real git repo end-to-end (stash → switch → build → find → notify), failures/policy/cancel, clipboard + Ask FRIDAY, IPC, chat tools, UI flows
+
+## Phase 14 · Challenges (365Days in FRIDAY)
+- ✅ Shared challenge logic ported from the DayForge app (schedules, day states incl. partial, streaks, success rate, completion), DST-safe date keys
+- ✅ ChallengeService (SQLite, check-in rules, +/- values, archive/duplicate, perfect-day event, reminders only when not checked in, ≤2 h late)
+- ✅ Chat tools (create_challenge, check_in_challenge, list_challenges), AI planner from a goal, AI coach conversation, briefing item
+- ✅ UI: Today (ring, week strip, one-tap check-ins), All, Insights (chart, leaderboard), details with calendar heatmap + day editor, editor, planner, Dashboard card
+- ✅ Tests: logic, service, reminders, tools, planner/coach, briefing, UI flows
+
 ## Next steps (suggested)
 1. Run `npm run test:live` with your key; then try the acceptance workflows in the app.
 2. Per-task model selection (e.g. a cheaper model for consolidation and summaries).
 3. Embedding-based retriever behind `MemoryService.retrieve`.
-4. AST-based parity extraction (kotlinc/SourceKit) for higher-confidence comparisons.
 5. Code splitting for the renderer bundle (1.7 MB, mostly highlight.js languages).
 6. Signing + notarization for distribution.
+
+## Phase 15 · Automation & daily reports
+- Shortcut triggers:
+  - at a time, every N minutes, new file in a folder, new commits on a branch, app opens;
+  - only for reviewed shortcuts, with input defaults;
+  - capped at 10 runs an hour, never two at once, no loops from files a shortcut writes itself;
+  - global pause.
+- Daily standup and wrap-up from git, tasks, shortcut runs, Claude Code sessions and challenges, with "first thing tomorrow" carried into the next standup.
+  - Claude-written when connected, a plain summary otherwise.
+  - Scheduled, available in chat (`daily_report`).
+- Tests: unit tests for triggers (fake clock, real folders and git) and daily reports (real repo with dated commits and an old stash), UI tests, and a real-app e2e where a dropped file runs a shortcut by itself.
+
+## Phase 16 — Always allow
+
+- Approval cards for elevated-risk commands offer **Always allow**. The rule (program + leading flags/sub-commands, or the exact command) is scoped to the folder and stored in kv `permissions:commandRules`.
+- Never offered or applied to shells, inline code, destructive, publishing, sensitive-file or overwrite approvals, or arguments outside the authorized folders.
+- `php -l`, `ruby -c`, `node --check` on plain files and interpreter `--version` are now classed as safe.
+- Settings → Permissions lists the rules with Remove. Tests: `tests/commandRules.test.ts` (5) and an Always allow step in `tests/ui/app.test.tsx`.

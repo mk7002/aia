@@ -6,7 +6,7 @@ import { FridayError } from '../core/errors';
 import type { Logger } from '../core/logger';
 import { atomicWrite, newId, nowIso, sha256, writeIfMissing } from '../core/util';
 import { similarity } from '../brain/memoryFile';
-import { BUILTIN_SKILLS } from './builtinSkills';
+import { BUILTIN_SKILLS, RETIRED_BUILTIN_SKILLS } from './builtinSkills';
 
 /** Permissions that make a user-authored skill require review before it is enabled. */
 const ELEVATED = new Set(['terminal', 'deps', 'network', 'git.write', 'memory.core']);
@@ -65,6 +65,7 @@ export class SkillService {
 
   async installBuiltins(): Promise<void> {
     await fs.mkdir(this.skillsDir, { recursive: true });
+    await this.removeRetired();
     for (const s of BUILTIN_SKILLS) {
       const file = path.join(this.skillsDir, s.id, 'SKILL.md');
       await writeIfMissing(file, s.content);
@@ -74,6 +75,29 @@ export class SkillService {
         .run(s.id, parseSkill(s.content).meta.name ?? s.id, file, sha256(s.content), sha256(s.content), nowIso());
     }
     await this.sync();
+  }
+
+  /** Delete retired built-in skills the user never edited (only the SKILL.md we installed). */
+  private async removeRetired(): Promise<void> {
+    for (const id of RETIRED_BUILTIN_SKILLS) {
+      const row = this.db.prepare('SELECT built_in, approved_hash FROM skills WHERE id = ?').get(id) as Row | undefined;
+      const dir = path.join(this.skillsDir, id);
+      const content = await fs.readFile(path.join(dir, 'SKILL.md'), 'utf8').catch(() => null);
+      if (content === null) {
+        this.db.prepare('DELETE FROM skills WHERE id = ?').run(id);
+        continue;
+      }
+      const files = await fs.readdir(dir).catch(() => [] as string[]);
+      const untouched = row && Number(row.built_in) === 1 && row.approved_hash === sha256(content) && files.length === 1;
+      if (untouched) {
+        await fs.rm(dir, { recursive: true, force: true });
+        this.db.prepare('DELETE FROM skills WHERE id = ?').run(id);
+        this.logger.info('system', 'skill.retired', `Removed the retired built-in skill "${id}"`);
+      } else if (row) {
+        // Edited by the user: keep it, but as their own skill.
+        this.db.prepare('UPDATE skills SET built_in = 0 WHERE id = ?').run(id);
+      }
+    }
   }
 
   /** Reconcile the skills table with the files on disk. */

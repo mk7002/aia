@@ -95,7 +95,9 @@ export interface AgentSettings {
 
 export interface AppearanceSettings {
   theme: 'dark' | 'light';
-  accent: 'cyan' | 'blue' | 'violet';
+  accent: 'cyan' | 'blue' | 'violet' | 'custom';
+  /** Used when accent is 'custom' (#rrggbb). */
+  customAccent: string;
   fontSize: 'small' | 'medium' | 'large';
   sidebarCollapsed: boolean;
 }
@@ -112,6 +114,137 @@ export interface BackupSettings {
   keep: number;
 }
 
+export interface ExperienceSettings {
+  /** How FRIDAY addresses you in greetings (e.g. "Milind", "sir"). Empty = no name. */
+  addressAs: string;
+  /** 'full' = ambient HUD animations, 'reduced' = essential motion only, 'off' = none. */
+  animations: 'full' | 'reduced' | 'off';
+  /** Show the boot sequence when a chip loads. */
+  bootSequence: boolean;
+  voice: {
+    /** Speak FRIDAY's replies aloud (macOS built-in voices, offline). */
+    enabled: boolean;
+    /** macOS voice name; empty = system default. */
+    voice: string;
+    /** Words per minute. */
+    rate: number;
+  };
+  /** Global shortcut for the Quick Ask HUD (Electron accelerator). Empty = disabled. */
+  quickAskShortcut: string;
+  /** macOS notifications when FRIDAY is in the background. */
+  notifications: boolean;
+}
+
+export interface SyncSettings {
+  /** Keep Claude Code history (~/.claude) in sync automatically. */
+  claudeCode: { enabled: boolean; dir: string; intervalMinutes: number; autoPropose: boolean };
+  /** Watch a folder (e.g. Downloads) and import new claude.ai export zips as they arrive. */
+  claudeAi: { enabled: boolean; watchDir: string };
+}
+
+export interface SyncRun {
+  source: 'claude.ai' | 'claude-code';
+  trigger: 'auto' | 'manual';
+  at: ISODate;
+  imported: number;
+  updated: number;
+  docs: number;
+  /** For claude.ai: the export file that was imported. */
+  file: string | null;
+  error: string | null;
+}
+
+/** Where clicking a notification takes you. */
+export interface NotifyLink {
+  route: 'chat' | 'shortcuts' | 'challenges' | 'routines' | 'tasks' | 'memory' | 'dashboard' | 'daily';
+  id?: string;
+}
+
+export interface ClaudeLimitWindow {
+  /** Share of the window used, 0–100 (can exceed 100 when usage runs past a cap). */
+  usedPercent: number;
+  resetsAt: ISODate | null;
+  status: 'allowed' | 'allowed_warning' | 'rejected' | null;
+}
+
+/** Claude subscription usage windows, as reported by Claude Code (no absolute token counts exist). */
+export interface ClaudeLimits {
+  observedAt: ISODate;
+  /** Whether requests are currently allowed. */
+  status: 'allowed' | 'allowed_warning' | 'rejected';
+  /** The window currently limiting you (e.g. five_hour). */
+  limitingWindow: string | null;
+  session: ClaudeLimitWindow | null;
+  weekly: ClaudeLimitWindow | null;
+  /** Extra per-model weekly windows when the account has them (e.g. seven_day_opus). */
+  other: Array<{ name: string } & ClaudeLimitWindow>;
+  extraUsage: 'enabled' | 'disabled' | 'unknown';
+}
+
+export type ClaudeJobKind = 'chat' | 'quick_ask' | 'routine' | 'memory' | 'limits_check';
+
+/** Something FRIDAY is currently asking Claude to do. */
+export interface ClaudeJob {
+  id: string;
+  kind: ClaudeJobKind;
+  title: string;
+  detail: string | null;
+  conversationId: string | null;
+  startedAt: ISODate;
+}
+
+/** Background work inside a Claude Code session: a background shell command or a subagent. */
+export interface ClaudeBackgroundTask {
+  /** tool_use id that launched it. */
+  id: string;
+  /** Claude Code's task id (shown in its notifications), when known. */
+  taskId: string | null;
+  kind: 'shell' | 'agent' | 'other';
+  title: string;
+  /** Subagent type, or the tool name for other background tools. */
+  detail: string | null;
+  status: 'running' | 'completed' | 'failed' | 'killed' | 'stopped';
+  startedAt: ISODate;
+  endedAt: ISODate | null;
+  summary: string | null;
+  /** When the task last wrote output (running shell tasks; from the output file's mtime). */
+  lastOutputAt: ISODate | null;
+  outputBytes: number | null;
+}
+
+/** A Claude Code session running elsewhere on this Mac (Terminal, VS Code, …). */
+export interface ClaudeSession {
+  pid: number;
+  sessionId: string | null;
+  /** Claude Code's name for the session, when it has one. */
+  name: string | null;
+  host: string;
+  project: string | null;
+  cwd: string | null;
+  state: 'working' | 'idle';
+  /** 'claude' = reported by Claude Code itself (busy/idle); 'cpu' = estimated from CPU use. */
+  stateSource: 'claude' | 'cpu';
+  cpuPercent: number;
+  runningSeconds: number;
+  /** Processes the session has running right now (commands, servers, …). */
+  childProcesses: number;
+  /** Background shells and subagents: all running ones plus those finished in the last 15 minutes. */
+  tasks: ClaudeBackgroundTask[];
+}
+
+export interface ClaudeActivity {
+  jobs: ClaudeJob[];
+  sessions: ClaudeSession[];
+  limits: ClaudeLimits | null;
+}
+
+export interface SyncStatus {
+  running: boolean;
+  claudeCode: { enabled: boolean; dir: string | null; lastRunAt: ISODate | null; nextRunAt: ISODate | null; trackedSessions: number };
+  claudeAi: { enabled: boolean; watchDir: string | null; lastImportAt: ISODate | null; lastFile: string | null };
+  history: SyncRun[];
+}
+
 export interface Settings {
   version: 1;
   ai: AISettings;
@@ -122,6 +255,8 @@ export interface Settings {
   appearance: AppearanceSettings;
   logs: LogSettings;
   backup: BackupSettings;
+  experience: ExperienceSettings;
+  sync: SyncSettings;
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };
@@ -161,6 +296,8 @@ export interface ChipInfo extends ChipIdentity {
   available: boolean;
   lastLoadedAt: ISODate | null;
   accent: AppearanceSettings['accent'] | null;
+  /** The chip's accent as a colour (#rrggbb), custom colours included. */
+  accentColor: string | null;
 }
 
 export interface AppInfo {
@@ -181,6 +318,10 @@ export interface Conversation {
   id: string;
   title: string;
   projectId: string | null;
+  /** 'claude.ai' | 'claude-code' for imported history; absent for FRIDAY's own conversations. */
+  source?: string | null;
+  /** Model chosen for this conversation as "<provider>:<model>"; null = Settings default. */
+  model?: string | null;
   createdAt: ISODate;
   updatedAt: ISODate;
   messageCount?: number;
@@ -217,6 +358,8 @@ export interface Message {
   sources?: WebSource[];
   memoryRefs?: MemoryRef[];
   usage?: { inputTokens: number; outputTokens: number };
+  /** Skills the user picked for this message (user messages only). */
+  skills?: Array<{ id: string; name: string }>;
 }
 
 export interface MemoryRef {
@@ -250,7 +393,19 @@ export type AgentEvent =
   | { type: 'task_updated'; runId: string; conversationId: string; task: Task }
   | { type: 'memory_used'; runId: string; conversationId: string; refs: MemoryRef[] }
   | { type: 'run_finished'; runId: string; conversationId: string; status: 'complete' | 'error' | 'cancelled'; error?: FridayErrorInfo }
-  | { type: 'conversation_updated'; conversation: Conversation };
+  | { type: 'conversation_updated'; conversation: Conversation }
+  | { type: 'reminder'; schedule: Schedule; missed: boolean }
+  | { type: 'voice'; speaking: boolean }
+  | { type: 'sync_completed'; run: SyncRun }
+  | { type: 'claude_jobs'; jobs: ClaudeJob[] }
+  | { type: 'challenge_updated'; challenge: import('./challenges').Challenge }
+  | { type: 'challenge_deleted'; id: string }
+  | { type: 'challenge_celebrate'; kind: 'perfect_day'; count: number }
+  | { type: 'daily_report'; report: import('./daily').DailyReport }
+  | { type: 'shortcut_run'; run: import('./shortcuts').ShortcutRun }
+  | { type: 'claude_limits'; limits: ClaudeLimits }
+  | { type: 'import_progress'; done: number; total: number; proposed: number; failed: number; current: string | null; finished: boolean }
+  | { type: 'ui_command'; command: 'open_conversation' | 'open_palette' | 'navigate'; conversationId?: string; route?: string; link?: NotifyLink };
 
 // ---------------------------------------------------------------- tasks
 
@@ -334,6 +489,19 @@ export interface Approval {
   status: ApprovalStatus;
   createdAt: ISODate;
   resolvedAt: ISODate | null;
+}
+
+/** A command the user chose to "Always allow" from an approval card. */
+export interface CommandRule {
+  id: string;
+  /** Program name, e.g. "php". */
+  program: string;
+  /** Leading arguments that must match (or the whole argument list when `exact`). */
+  args: string[];
+  exact: boolean;
+  /** Only applies to commands run in this folder or below. */
+  folder: string;
+  createdAt: ISODate;
 }
 
 // ---------------------------------------------------------------- memory & knowledge
@@ -520,6 +688,75 @@ export interface UsageSummary {
   since: ISODate | null;
 }
 
+export interface SystemVitals {
+  cpuPercent: number;
+  memory: { usedBytes: number; totalBytes: number };
+  disk: { freeBytes: number; totalBytes: number } | null;
+  battery: { percent: number; charging: boolean } | null;
+  loadAverage: number;
+  uptimeSeconds: number;
+  host: string;
+  sampledAt: ISODate;
+}
+
+export type BriefingTone = 'ok' | 'info' | 'attention' | 'alert';
+
+export interface BriefingItem {
+  id: string;
+  tone: BriefingTone;
+  title: string;
+  detail?: string;
+  /** Where clicking the item should take the user. */
+  link?: { route: 'tasks' | 'projects' | 'memory' | 'usage' | 'routines' | 'settings' | 'chat' | 'challenges'; id?: string };
+}
+
+export interface Briefing {
+  greeting: string;
+  summary: string;
+  items: BriefingItem[];
+  generatedAt: ISODate;
+}
+
+export type ScheduleRepeat = 'none' | 'hourly' | 'daily' | 'weekdays' | 'weekly';
+
+export interface Schedule {
+  id: string;
+  kind: 'reminder' | 'prompt';
+  title: string;
+  /** For 'prompt' schedules: the request FRIDAY runs. */
+  prompt: string;
+  nextRunAt: ISODate;
+  repeat: ScheduleRepeat;
+  enabled: boolean;
+  lastRunAt: ISODate | null;
+  lastStatus: string | null;
+  createdAt: ISODate;
+}
+
+export interface ImportPreview {
+  source: 'claude.ai' | 'claude-code';
+  conversations: number;
+  messages: number;
+  alreadyImported: number;
+  docs: number;
+  docTitles: string[];
+  firstDate: ISODate | null;
+  lastDate: ISODate | null;
+  warnings: string[];
+  /** Rough average input tokens per conversation when distilling. */
+  estimatedDistillTokensPerConversation: number;
+}
+
+export interface ImportResult {
+  importedConversations: number;
+  duplicateConversations: number;
+  /** Already-imported conversations that had new messages. */
+  updatedConversations: number;
+  docsWritten: number;
+  warnings: string[];
+  pendingDistill: number;
+}
+
 export interface AutoBackupStatus {
   enabled: boolean;
   dir: string | null;
@@ -550,50 +787,3 @@ export interface BackupValidation {
   problems: string[];
 }
 
-// ---------------------------------------------------------------- SDK parity
-
-export type ParityStatus =
-  | 'equivalent'
-  | 'partially_equivalent'
-  | 'missing_android'
-  | 'missing_ios'
-  | 'behavior_differs'
-  | 'manual_verification';
-
-export interface SymbolEvidence {
-  name: string;
-  kind: 'class' | 'function' | 'property' | 'event' | 'constant';
-  signature: string;
-  params: string[];
-  file: string;
-  line: number;
-  container: string | null;
-}
-
-export interface ParityRow {
-  feature: string;
-  kind: SymbolEvidence['kind'];
-  android: SymbolEvidence | null;
-  ios: SymbolEvidence | null;
-  status: ParityStatus;
-  evidence: string;
-  severity: 'high' | 'medium' | 'low' | 'info';
-  recommendation: string;
-  confidence: 'high' | 'medium' | 'low';
-}
-
-export interface ParityReport {
-  id: string;
-  androidPath: string;
-  iosPath: string;
-  createdAt: ISODate;
-  stats: {
-    androidFiles: number;
-    iosFiles: number;
-    androidSymbols: number;
-    iosSymbols: number;
-    byStatus: Record<ParityStatus, number>;
-  };
-  rows: ParityRow[];
-  notes: string[];
-}

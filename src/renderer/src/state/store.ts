@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { AgentEvent, AgentPhase, AppInfo, Approval, Conversation, DeepPartial, FridayErrorInfo, MemoryRef, Message, ProviderStatus, Settings, Task, ToolActivity } from '@shared/types';
+import type { AgentEvent, AgentPhase, AppInfo, Approval, Conversation, DeepPartial, FridayErrorInfo, MemoryRef, Message, ProviderStatus, Settings, Task, ToolActivity, SyncRun, ClaudeJob, ClaudeLimits, ClaudeSession } from '@shared/types';
+import type { ShortcutRun } from '@shared/shortcuts';
 import { call } from '../lib/api';
 
 export type Route =
@@ -7,12 +8,15 @@ export type Route =
   | { name: 'dashboard' }
   | { name: 'chips' }
   | { name: 'usage' }
+  | { name: 'routines' }
+  | { name: 'shortcuts'; shortcutId?: string; run?: boolean }
+  | { name: 'challenges'; challengeId?: string }
+  | { name: 'daily'; reportId?: string }
   | { name: 'projects'; projectId?: string }
   | { name: 'tasks'; taskId?: string }
   | { name: 'memory' }
   | { name: 'skills' }
   | { name: 'activity' }
-  | { name: 'parity' }
   | { name: 'settings'; section?: string };
 
 export interface LiveRun {
@@ -44,16 +48,32 @@ interface State {
   approvals: Approval[];
   toasts: Toast[];
   activeProjectId: string | null;
+  /** FRIDAY is speaking a reply aloud. */
+  speaking: boolean;
+  importProgress: Extract<AgentEvent, { type: 'import_progress' }> | null;
+  /** Last live-sync run (Claude Code / claude.ai), for refreshing the Sync tab. */
+  lastSync: SyncRun | null;
+  /** Latest run per shortcut (live while running). */
+  shortcutRuns: Record<string, ShortcutRun>;
+  /** Bumped whenever a challenge changes (screens reload on it). */
+  challengeTick: number;
+  /** Bumped when a standup / wrap-up is written. */
+  dailyTick: number;
+  /** What Claude is doing: FRIDAY's own requests, other Claude Code sessions on this Mac, plan limits. */
+  claude: { jobs: ClaudeJob[]; sessions: ClaudeSession[]; limits: ClaudeLimits | null; sessionsAt: number };
+  refreshClaude(): Promise<void>;
+  paletteOpen: boolean;
+  setPaletteOpen(open: boolean): void;
 
   navigate(route: Route): void;
   bootstrap(): Promise<void>;
   refreshConversations(search?: string): Promise<void>;
   loadMessages(conversationId: string): Promise<void>;
   newConversation(projectId?: string | null): Promise<Conversation>;
-  sendMessage(conversationId: string, text: string, attachments?: string[]): Promise<void>;
+  sendMessage(conversationId: string, text: string, attachments?: string[], skills?: Array<{ id: string; name: string }>): Promise<void>;
   retry(conversationId: string): Promise<void>;
   stop(runId?: string): Promise<void>;
-  resolveApproval(id: string, approved: boolean): Promise<void>;
+  resolveApproval(id: string, approved: boolean, always?: boolean): Promise<void>;
   updateSettings(patch: DeepPartial<Settings>): Promise<void>;
   setProvider(p: ProviderStatus): void;
   setActiveProject(id: string | null): void;
@@ -76,6 +96,23 @@ export const useApp = create<State>((set, get) => ({
   approvals: [],
   toasts: [],
   activeProjectId: null,
+  speaking: false,
+  importProgress: null,
+  lastSync: null,
+  shortcutRuns: {},
+  challengeTick: 0,
+  dailyTick: 0,
+  claude: { jobs: [], sessions: [], limits: null, sessionsAt: 0 },
+  async refreshClaude() {
+    try {
+      const a = await call('claude:activity');
+      set({ claude: { jobs: a.jobs, sessions: a.sessions, limits: a.limits, sessionsAt: Date.now() } });
+    } catch {
+      /* keep the last snapshot */
+    }
+  },
+  paletteOpen: false,
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
 
   navigate: (route) => set({ route }),
 
@@ -110,13 +147,13 @@ export const useApp = create<State>((set, get) => ({
     return c;
   },
 
-  async sendMessage(conversationId, text, attachments) {
+  async sendMessage(conversationId, text, attachments, skills) {
     set((s) => ({ runErrors: { ...s.runErrors, [conversationId]: undefined } }));
-    const optimistic: Message = { id: `pending-${Date.now()}`, conversationId, role: 'user', text, createdAt: new Date().toISOString(), taskId: null, status: 'complete' };
+    const optimistic: Message = { id: `pending-${Date.now()}`, conversationId, role: 'user', text, createdAt: new Date().toISOString(), taskId: null, status: 'complete', skills };
     set((s) => ({ messages: { ...s.messages, [conversationId]: [...(s.messages[conversationId] ?? []), optimistic] } }));
     try {
       const conv = get().conversations.find((c) => c.id === conversationId);
-      const { runId } = await call('chat:send', { conversationId, text, attachments, projectId: conv?.projectId ?? undefined });
+      const { runId } = await call('chat:send', { conversationId, text, attachments, projectId: conv?.projectId ?? undefined, skillIds: skills?.map((s) => s.id) });
       set((s) => ({ live: { ...s.live, [conversationId]: s.live[conversationId] ?? { runId, phase: 'searching_memory', text: '', tools: [], refs: [], task: null, startedAt: Date.now() } } }));
       await get().loadMessages(conversationId);
     } catch (err) {
@@ -137,8 +174,8 @@ export const useApp = create<State>((set, get) => ({
     await call('chat:stop', { runId });
   },
 
-  async resolveApproval(id, approved) {
-    await call('approval:resolve', { id, approved });
+  async resolveApproval(id, approved, always) {
+    await call('approval:resolve', { id, approved, ...(always ? { always } : {}) });
     set((s) => ({ approvals: s.approvals.filter((a) => a.id !== id) }));
   },
 
@@ -158,6 +195,74 @@ export const useApp = create<State>((set, get) => ({
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
   handleEvent(e) {
+    if (e.type === 'voice') {
+      set({ speaking: e.speaking });
+      return;
+    }
+    if (e.type === 'daily_report') {
+      set((s) => ({ dailyTick: s.dailyTick + 1 }));
+      return;
+    }
+    if (e.type === 'challenge_updated' || e.type === 'challenge_deleted') {
+      set((s) => ({ challengeTick: s.challengeTick + 1 }));
+      return;
+    }
+    if (e.type === 'challenge_celebrate') {
+      get().toast(`🏆 Perfect day! All ${e.count} challenges done.`, 'success');
+      return;
+    }
+    if (e.type === 'shortcut_run') {
+      const prev = get().shortcutRuns[e.run.shortcutId];
+      set((s) => ({ shortcutRuns: { ...s.shortcutRuns, [e.run.shortcutId]: e.run } }));
+      if (prev?.status === 'running' && e.run.status !== 'running') {
+        if (e.run.status === 'completed') get().toast(`⚡ ${e.run.shortcutName} finished${e.run.output ? `: ${e.run.output.slice(0, 120)}` : ''}`, 'success');
+        else if (e.run.status === 'failed') get().toast(`⚡ ${e.run.shortcutName} failed: ${e.run.steps.find((x) => x.status === 'failed')?.error ?? 'a step failed'}`, 'error');
+      }
+      return;
+    }
+    if (e.type === 'claude_jobs') {
+      set((s) => ({ claude: { ...s.claude, jobs: e.jobs } }));
+      return;
+    }
+    if (e.type === 'claude_limits') {
+      set((s) => ({ claude: { ...s.claude, limits: e.limits } }));
+      return;
+    }
+    if (e.type === 'sync_completed') {
+      const r = e.run;
+      set({ lastSync: r });
+      const label = r.source === 'claude-code' ? 'Claude Code' : 'Claude export';
+      if (r.error) get().toast(`${label} sync failed: ${r.error}`, 'error');
+      else if (r.imported || r.updated || r.docs) get().toast(`${label} synced: ${r.imported} new, ${r.updated} updated conversations${r.docs ? `, ${r.docs} notes` : ''}.`, 'success');
+      return;
+    }
+    if (e.type === 'import_progress') {
+      set({ importProgress: e });
+      if (e.finished && e.done > 0) get().toast(`Distilled ${e.done} conversation${e.done === 1 ? '' : 's'}: ${e.proposed} memories proposed for your review.`, 'success');
+      return;
+    }
+    if (e.type === 'reminder') {
+      get().toast(`${e.missed ? 'Missed reminder' : 'Reminder'}: ${e.schedule.title}`, 'info');
+      return;
+    }
+    if (e.type === 'ui_command') {
+      if (e.command === 'open_conversation' && e.conversationId) {
+        set({ route: { name: 'chat', conversationId: e.conversationId } });
+        void get().refreshConversations();
+        void get().loadMessages(e.conversationId);
+      } else if (e.command === 'open_palette') set({ paletteOpen: true });
+      else if (e.command === 'navigate' && e.link) {
+        const l = e.link;
+        if (l.route === 'chat' && l.id) {
+          set({ route: { name: 'chat', conversationId: l.id } });
+          void get().loadMessages(l.id);
+        } else if (l.route === 'shortcuts') set({ route: { name: 'shortcuts', shortcutId: l.id } });
+        else if (l.route === 'challenges') set({ route: { name: 'challenges', challengeId: l.id } });
+        else if (l.route === 'daily') set({ route: { name: 'daily', reportId: l.id } });
+        else set({ route: { name: l.route } as Route });
+      }
+      return;
+    }
     if (e.type === 'conversation_updated') {
       set((s) => {
         const exists = s.conversations.some((c) => c.id === e.conversation.id);
@@ -214,3 +319,17 @@ export const useApp = create<State>((set, get) => ({
     }
   },
 }));
+
+/** The orb's state, derived from live runs, voice and the provider connection. */
+export function useOrbState(): import('../components/hud/Orb').OrbState {
+  return useApp((s) => {
+    const runs = Object.values(s.live);
+    if (s.approvals.length || runs.some((r) => r.phase === 'waiting_approval')) return 'waiting';
+    if (runs.some((r) => r.phase === 'running_tool')) return 'working';
+    if (runs.length) return 'thinking';
+    if (s.speaking) return 'speaking';
+    if (Object.values(s.runErrors).some(Boolean)) return 'error';
+    if (s.provider && !s.provider.configured) return 'offline';
+    return 'idle';
+  });
+}

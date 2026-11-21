@@ -11,7 +11,7 @@ let userDataDir: string;
 let chipsDir: string;
 
 async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
-  const env = { ...process.env, FRIDAY_DATA_DIR: dataDir, FRIDAY_CHIPS_DIR: chipsDir } as Record<string, string>;
+  const env = { ...process.env, FRIDAY_DATA_DIR: dataDir, FRIDAY_CHIPS_DIR: chipsDir, FRIDAY_FORCE_BANNERS: '1' } as Record<string, string>;
   delete env.ANTHROPIC_API_KEY;
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await electron.launch({ args: [path.join(__dirname, '..'), `--user-data-dir=${userDataDir}`], env });
@@ -60,17 +60,17 @@ test('navigates the main screens', async () => {
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('button', { name: 'Skills' }).click();
     await expect(page.getByText('Debug Build Failure').first()).toBeVisible();
-    await expect(page.getByText('Android/iOS SDK Parity Analysis').first()).toBeVisible();
+    await expect(page.getByText('Correct Grammar').first()).toBeVisible();
+    await expect(page.getByText('Android/iOS SDK Parity Analysis')).toHaveCount(0);
     await nav.getByRole('button', { name: 'Tasks' }).click();
     await expect(page.getByRole('heading', { name: 'Tasks' })).toBeVisible();
     await nav.getByRole('button', { name: 'Activity' }).click();
     await expect(page.getByText(/FRIDAY .* started/).first()).toBeVisible();
-    await nav.getByRole('button', { name: 'SDK Parity' }).click();
-    await expect(page.getByText('Compare two SDK repositories')).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'SDK Parity' })).toHaveCount(0);
     await nav.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByText('No API key configured.')).toBeVisible();
     await page.getByRole('button', { name: 'Appearance' }).click();
-    await page.getByRole('button', { name: 'violet' }).click();
+    await page.getByRole('radio', { name: 'violet' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-accent', 'violet');
   } finally {
     await app.close();
@@ -138,6 +138,65 @@ test('creates and loads a JARVIS memory chip with its own identity and memory', 
     await page.getByTestId('chip-card').filter({ hasText: 'FRIDAY' }).getByRole('button', { name: 'Load' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Load chip' }).click();
     await expect(page.getByTestId('chip-name')).toHaveText('FRIDAY', { timeout: 15_000 });
+  } finally {
+    await app.close();
+  }
+});
+
+test('boots the chip, opens the command palette and the Quick Ask HUD', async () => {
+  const { app, page } = await launch();
+  try {
+    // Boot sequence for a new session; Esc skips it.
+    const boot = page.getByTestId('boot-sequence');
+    if (await boot.isVisible().catch(() => false)) {
+      await page.keyboard.press('Escape');
+      await expect(boot).toBeHidden();
+    }
+    // ⌘K palette navigates.
+    await page.keyboard.press('Meta+k');
+    await page.getByLabel('Command', { exact: true }).fill('routines');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Routines & reminders' })).toBeVisible();
+
+    // Quick Ask HUD is a separate always-on-top window.
+    await page.evaluate(() => window.friday.invoke('window:quickAsk', { show: true }));
+    await expect.poll(() => app.windows().length).toBe(2);
+    const quick = app.windows().find((w) => w.url().includes('#quick'))!;
+    await expect(quick.getByTestId('quick-ask')).toBeVisible();
+    await expect(quick.getByLabel('Quick question')).toBeVisible();
+    const onTop = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isAlwaysOnTop() && w.isVisible()));
+    expect(onTop).toBe(true);
+    await quick.keyboard.press('Escape');
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length)).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a shortcut notification shows a FRIDAY banner that opens the shortcut when clicked', async () => {
+  const { app, page } = await launch();
+  try {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Shortcuts', exact: true }).click();
+    await page.getByRole('button', { name: /New shortcut/ }).first().click();
+    await page.getByRole('menuitem', { name: /Blank shortcut/ }).click();
+    await page.getByLabel('Shortcut name').fill('Ping');
+    await page.getByRole('button', { name: 'Add step' }).click();
+    await page.getByRole('menuitem', { name: /Show notification/ }).click();
+    await page.getByLabel('Title').fill('Hello from Ping');
+    await page.getByLabel('Message').fill('Click me');
+    await page.getByRole('button', { name: 'Save shortcut' }).click();
+    await page.getByRole('button', { name: 'Run Ping' }).click();
+    await page.getByRole('button', { name: /Allow & run/ }).click();
+
+    const banner = await app.waitForEvent('window', { predicate: (w) => w.url().includes('#banner'), timeout: 15_000 });
+    await expect(banner.getByTestId('banner')).toContainText('Hello from Ping');
+    await expect(banner.getByTestId('banner')).toContainText('Click me');
+    // Leave the shortcuts screen, then click the banner: FRIDAY opens the shortcut.
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dashboard', exact: true }).click();
+    const closed = banner.waitForEvent('close');
+    await banner.getByRole('button', { name: /Open in FRIDAY/ }).click();
+    await closed;
+    await expect(page.getByRole('complementary', { name: 'Shortcut details' })).toContainText('Ping');
   } finally {
     await app.close();
   }

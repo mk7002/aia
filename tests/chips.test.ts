@@ -7,6 +7,7 @@ import { ChipLibrary } from '../src/main/chips/chipLibrary';
 import { ChipService } from '../src/main/chips/chipService';
 import { readChipManifest, validateChipName } from '../src/main/chips/chip';
 import { tempDir } from './helpers/env';
+import { BUILTIN_SKILLS } from '../src/main/skills/builtinSkills';
 import { scriptedMessages, sseEvents, sseResponse } from './helpers/fakeAnthropic';
 
 interface Env {
@@ -86,7 +87,7 @@ describe('memory chips', () => {
     expect(j.info().chip.name).toBe('JARVIS');
     expect(j.memory.list()).toHaveLength(0);
     expect(j.conversations.list()).toHaveLength(0);
-    expect((await j.skills.list()).length).toBe(10); // default knowledge
+    expect((await j.skills.list()).length).toBe(BUILTIN_SKILLS.length); // default knowledge
     expect(await j.context.systemPrompt()).toContain('You are JARVIS: the memory chip currently loaded');
     await j.memory.save('JARVIS prefers concise answers', 'preference');
 

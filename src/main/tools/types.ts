@@ -8,8 +8,8 @@ import type { ConversationRepo, TaskRepo } from '../db/repos';
 import type { MemoryService } from '../brain/memoryService';
 import type { ProjectService } from '../projects/projectService';
 import type { SkillService } from '../skills/skillService';
-import type { ParityService } from '../parity/parityService';
 import type { ToolchainService } from '../projects/toolchains';
+import type { SchedulerService } from '../jarvis/scheduler';
 
 export interface ToolServices {
   paths: DataPaths;
@@ -19,10 +19,18 @@ export interface ToolServices {
   memory: MemoryService;
   projects: ProjectService;
   skills: SkillService;
-  parity: ParityService;
   toolchains: ToolchainService;
+  scheduler: SchedulerService;
   logger: Logger;
   settings: () => Settings;
+  /** Shortcuts (created after the engine, so resolved lazily). */
+  shortcuts?: () => import('../shortcuts/shortcutService').ShortcutService;
+  challenges?: () => import('../challenges/challengeService').ChallengeService;
+  daily?: () => import('../daily/dailyService').DailyService;
+  /** "Always allow" command rules. */
+  commandRules?: import('../security/commandRules').CommandRules;
+  /** Rename a conversation and update every window. */
+  renameConversation?: (id: string, title: string) => import('@shared/types').Conversation;
 }
 
 export interface ToolContext {
@@ -50,6 +58,8 @@ export interface Assessment {
   requireApproval?: string;
   /** Optional preview (e.g. a diff) shown on the approval card. */
   preview?: string;
+  /** run_command: the structured command, so an "Always allow" rule can match it. */
+  command?: { program: string; args: string[]; cwd: string };
 }
 
 export interface ToolOutput<O = unknown> {
@@ -87,4 +97,9 @@ export function defineTool<I, O>(def: ToolDefinition<I, O>): ToolDefinition<I, O
   return def;
 }
 
-export type ApprovalRequester = (req: Omit<Approval, 'id' | 'status' | 'createdAt' | 'resolvedAt'>, signal: AbortSignal) => Promise<boolean>;
+/** Offered on the approval card as "Always allow …"; `save` runs only if the user picks it. */
+export interface RememberOption {
+  label: string;
+  save: () => void;
+}
+export type ApprovalRequester = (req: Omit<Approval, 'id' | 'status' | 'createdAt' | 'resolvedAt'>, signal: AbortSignal, remember?: RememberOption) => Promise<boolean>;

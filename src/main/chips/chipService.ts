@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { accentHex } from '@shared/accent';
 import path from 'node:path';
 import type { AppearanceSettings, ChipInfo } from '@shared/types';
 import { FridayError } from '../core/errors';
@@ -85,9 +86,11 @@ export class ChipService {
       const manifest = await readChipManifest(e.path);
       const available = await looksLikeFridayData(e.path);
       let accent: AppearanceSettings['accent'] | null = null;
+      let accentColor: string | null = null;
       try {
-        const s = JSON.parse(await fs.readFile(path.join(e.path, 'config', 'settings.json'), 'utf8')) as { appearance?: { accent?: AppearanceSettings['accent'] } };
+        const s = JSON.parse(await fs.readFile(path.join(e.path, 'config', 'settings.json'), 'utf8')) as { appearance?: { accent?: AppearanceSettings['accent']; customAccent?: string } };
         accent = s.appearance?.accent ?? null;
+        if (accent && (accent !== 'custom' || /^#[0-9a-fA-F]{6}$/.test(s.appearance?.customAccent ?? ''))) accentColor = accentHex({ accent, customAccent: s.appearance?.customAccent });
       } catch {
         /* never loaded yet */
       }
@@ -101,6 +104,7 @@ export class ChipService {
         available,
         lastLoadedAt: e.lastLoadedAt,
         accent,
+        accentColor,
       });
     }
     return out.sort((a, b) => Number(b.active) - Number(a.active) || (b.lastLoadedAt ?? '').localeCompare(a.lastLoadedAt ?? '') || a.name.localeCompare(b.name));

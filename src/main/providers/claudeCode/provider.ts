@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { z } from 'zod';
 import type { ClaudeCodeStatus } from '@shared/types';
 import { FridayError } from '../../core/errors';
 import { runProcess } from '../../tools/processRunner';
@@ -73,7 +74,27 @@ export class ClaudeCodeProvider implements AIProvider {
     throw new FridayError('internal', 'The Claude Code provider is driven by the agent engine, not streamResponse().');
   }
 
-  async generateStructuredOutput<T>(): Promise<T> {
-    throw new FridayError('internal', 'Structured output is not available through the Claude Code provider.');
+  /** One-shot JSON output through `claude -p --json-schema` (no tools, no session saved). */
+  async generateStructuredOutput<T>(req: { system: string; messages: Array<{ role: string; content: Array<{ type: string; text?: string }> }>; signal?: AbortSignal }, schema: z.ZodType<T>): Promise<T> {
+    const st = await this.status();
+    if (!st.found || !st.loggedIn || !st.path) throw new FridayError('credentials', st.message);
+    const prompt = req.messages.flatMap((m) => m.content.map((c) => c.text ?? '')).join('\n\n');
+    const jsonSchema = z.toJSONSchema(schema, { target: 'draft-7' }) as Record<string, unknown>;
+    delete jsonSchema.$schema;
+    const args = ['-p', prompt, '--output-format', 'json', '--json-schema', JSON.stringify(jsonSchema), '--system-prompt', req.system, '--tools', '', '--strict-mcp-config', '--setting-sources', 'user', '--disable-slash-commands', '--no-session-persistence', '--max-turns', '3'];
+    const model = this.opts.model();
+    if (model) args.push('--model', model);
+    const r = await runProcess(st.path, args, { cwd: os.tmpdir(), timeoutMs: 300_000, env: claudeCodeEnv(), signal: req.signal, maxOutputChars: 2_000_000 });
+    if (r.cancelled) throw new FridayError('cancelled', 'Cancelled');
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(r.stdout) as Record<string, unknown>;
+    } catch {
+      /* not JSON */
+    }
+    if (!parsed || parsed.is_error === true || r.exitCode !== 0) throw mapClaudeCodeError(String(parsed?.result ?? '') || r.stderr.trim() || `exit code ${r.exitCode}`, null);
+    const result = schema.safeParse(parsed.structured_output);
+    if (!result.success) throw new FridayError('provider', 'Claude Code did not return the expected structured output.', { details: result.error.message });
+    return result.data;
   }
 }

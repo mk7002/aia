@@ -27,7 +27,46 @@ if (argv[0] === 'auth' && argv[1] === 'status') {
   process.exit(0);
 }
 
+// Shape captured from Claude Code 2.1.316 (utilization is a 0–1 fraction; resetsAt is unix seconds).
+const rateLimitEvent = (used5h, used7d) => ({
+  type: 'rate_limit_event',
+  rate_limit_info: {
+    status: used5h >= 1 ? 'rejected' : used5h >= 0.9 ? 'allowed_warning' : 'allowed',
+    resetsAt: 1900000000,
+    rateLimitType: 'five_hour',
+    utilization: used5h,
+    unifiedWindows: { five_hour: { utilization: used5h, resetsAt: 1900000000, status: 'allowed' }, seven_day: { utilization: used7d, resetsAt: 1900500000, status: 'allowed' } },
+    overageEnabled: false,
+  },
+  uuid: 'rl',
+  session_id: 'sess_test',
+});
+
 async function main() {
+  const inlinePrompt = flag('-p');
+  if (flag('--output-format') === 'stream-json' && inlinePrompt && !inlinePrompt.startsWith('--')) {
+    // One-shot limits check: tiny prompt passed as an argument.
+    if (configMode === 'no-limits') {
+      out({ type: 'result', subtype: 'success', is_error: false, result: 'OK' });
+      return;
+    }
+    out({ type: 'system', subtype: 'init', model: 'claude-haiku-test', session_id: 'sess_test' });
+    out(rateLimitEvent(0.42, 0.18));
+    out({ type: 'result', subtype: 'success', is_error: false, result: 'OK', session_id: 'sess_test' });
+    return;
+  }
+  if (flag('--output-format') === 'json' && flag('--json-schema')) {
+    // Structured output (memory distillation). Records the call so tests can check the flags.
+    const prompt = flag('-p') || '';
+    fs.appendFileSync(path.join(process.cwd(), 'structured-calls.jsonl'), JSON.stringify({ argv, envKeys: Object.keys(process.env) }) + '\n');
+    if (prompt.includes('MODE:limit')) {
+      out({ type: 'result', subtype: 'success', is_error: true, result: "Claude AI usage limit reached|1900000000" });
+      process.exit(1);
+    }
+    const memories = prompt.includes('pnpm') ? [{ kind: 'preference', content: 'Prefers pnpm over npm for JavaScript projects.' }, { kind: 'fact', content: 'Works on a Rust CLI called ferrite.' }] : [];
+    out({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { memories } });
+    return;
+  }
   if (flag('--output-format') === 'json') {
     out({ type: 'result', subtype: 'success', is_error: false, result: 'OK' });
     return;
@@ -42,6 +81,7 @@ async function main() {
   const session = { session_id: 'sess_test', uuid: 'u' };
   const mcp = JSON.parse(flag('--mcp-config')).mcpServers.friday;
 
+  out(rateLimitEvent(0.61, 0.25));
   out({ type: 'system', subtype: 'init', model: 'claude-sonnet-test', mcp_servers: [{ name: 'friday', status: 'connected' }], ...session });
   const say = (text) => {
     out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, ...session });

@@ -7,7 +7,7 @@
 | Application | `FRIDAY.app` / this repository | No | Reinstall or rebuild (`npm install && npm run dist:mac`). |
 | Memory & knowledge | `~/FRIDAY/brain/` (Markdown) | Yes (memory and full) | Restore an archive, or copy the folder. |
 | Settings (no secrets) | `~/FRIDAY/config/*.json` | Yes | Restored with the archive. |
-| Conversations, tasks, tool history, activity, parity reports, memory metadata | `~/FRIDAY/database/friday.sqlite` | Full backups only | Restore a full archive. |
+| Conversations, tasks, tool history, activity, memory metadata | `~/FRIDAY/database/friday.sqlite` | Full backups only | Restore a full archive. |
 | Projects FRIDAY created | `~/FRIDAY/workspace/` | **No** | Push to a git remote or copy the folder; re-add if the path changes. |
 | Your other repositories | wherever they are | No | Clone/copy as usual, then **Projects → Add existing project**. |
 | Development toolchains | Flutter, Xcode, Android SDK, CocoaPods, Node, JDK… | No | Install on the new Mac; check **Settings → Application → Development toolchains**. |

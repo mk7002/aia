@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ai } from '../lib/assistant';
 import { ListChecks, Square } from 'lucide-react';
 import type { Task, TaskDetail, TaskStatus } from '@shared/types';
 import { useApp } from '../state/store';
@@ -67,7 +68,7 @@ export function TasksScreen({ taskId }: { taskId?: string }) {
           {!tasks ? (
             <div className="p-6"><Spinner /></div>
           ) : tasks.length === 0 ? (
-            <EmptyState icon={<ListChecks className="size-5" />} title="No tasks">When FRIDAY uses tools to do work for you, the task appears here.</EmptyState>
+            <EmptyState icon={<ListChecks className="size-5" />} title="No tasks">When {ai()} uses tools to do work for you, the task appears here.</EmptyState>
           ) : (
             <ul>
               {tasks.map((t) => (
