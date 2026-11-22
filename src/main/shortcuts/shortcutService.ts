@@ -273,7 +273,17 @@ export const definitionHash = (d: Pick<ShortcutDraft, 'inputs' | 'steps' | 'fold
 
 /** Turn Claude's loose trigger suggestion into a valid trigger (the user still reviews it in the editor). */
 function draftTrigger(
-  t: { type: ShortcutTrigger['type']; time?: string; days?: number[]; minutes?: number; folder?: string; pattern?: string; branch?: string; remote?: boolean; app?: string },
+  t: {
+    type: ShortcutTrigger['type'];
+    time?: string;
+    days?: number[];
+    minutes?: number;
+    folder?: string;
+    pattern?: string;
+    branch?: string;
+    remote?: boolean;
+    app?: string;
+  },
   id: string,
   home: string,
 ): ShortcutTrigger {
@@ -281,7 +291,13 @@ function draftTrigger(
   const base = newTrigger(t.type, id, folder);
   switch (base.type) {
     case 'schedule':
-      return { ...base, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time ?? '') ? t.time! : base.time, days: t.days?.filter((d) => d >= 1 && d <= 7).length ? [...new Set(t.days.filter((d) => d >= 1 && d <= 7))].sort() : base.days };
+      return {
+        ...base,
+        time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time ?? '') ? t.time! : base.time,
+        days: t.days?.filter((d) => d >= 1 && d <= 7).length
+          ? [...new Set(t.days.filter((d) => d >= 1 && d <= 7))].sort()
+          : base.days,
+      };
     case 'interval':
       return { ...base, minutes: Math.max(15, Math.round(t.minutes ?? base.minutes)) };
     case 'file':
@@ -605,7 +621,8 @@ export class ShortcutService {
       inputs,
       steps: s.steps.map((st) => ({
         stepId: st.id,
-        label: st.title || prettyVariables(describeStep(st, undefined, this.app.chip.name), s.steps, s.inputs),
+        label:
+          st.title || prettyVariables(describeStep(st, undefined, this.app.chip.name), s.steps, s.inputs),
         status: 'pending',
         output: null,
         error: null,
@@ -689,7 +706,11 @@ export class ShortcutService {
         const fe = toFridayError(err);
         res.status = isCancelled(err) || signal.aborted ? 'cancelled' : 'failed';
         res.error = redact(fe.message).slice(0, 2000);
-        outputs[step.id] = '';
+        outputs[step.id] = err instanceof StepFailedWithOutput ? err.output : '';
+        if (err instanceof StepFailedWithOutput) {
+          res.output = redact(err.output).slice(0, 20_000);
+          previous = err.output;
+        }
         if (res.status === 'failed' && !step.continueOnError) failed = true;
       }
       res.finishedAt = nowIso();
@@ -909,13 +930,30 @@ export class ShortcutService {
             throw new FridayError('validation', `An input value can't start with “-”: ${v.slice(0, 40)}`);
           return v;
         });
-        const r = await tool('run_command', {
-          program: fill(p.program),
-          args,
-          cwd: fill(p.folder),
-          timeoutSeconds: (Number(p.timeoutMinutes) || 30) * 60,
-        });
-        return String((r.data as { stdout?: string } | undefined)?.stdout ?? '').trim();
+        const r = await this.app.registry.execute(
+          'run_command',
+          {
+            program: fill(p.program),
+            args,
+            cwd: fill(p.folder),
+            timeoutSeconds: (Number(p.timeoutMinutes) || 30) * 60,
+          },
+          ctx,
+          async () => true,
+        );
+        const d = r.data as { stdout?: string; stderr?: string; exitCode?: number | null } | undefined;
+        const out = String(d?.stdout ?? '').trim();
+        if (!r.isError) return out;
+        // It ran but failed (e.g. some tests failed): keep what it printed, so later steps
+        // ("continue if this fails") can still use it, e.g. to write a test report.
+        if (typeof d?.exitCode === 'number') {
+          const text = [out, String(d.stderr ?? '').trim()].filter(Boolean).join('\n\n');
+          throw new StepFailedWithOutput(
+            `${fill(p.program)} exited with code ${d.exitCode}`,
+            `${text}\n\n[exit code ${d.exitCode}]`.trim(),
+          );
+        }
+        throw new FridayError('tool', r.content.replace(/^Error: /, '').slice(0, 1500));
       }
     }
   }
@@ -1015,7 +1053,19 @@ export class ShortcutService {
       notifyOnFinish: true,
       pinned: false,
       ...(normalizeCategory(out.category) ? { category: normalizeCategory(out.category) } : {}),
-      ...(out.triggers.length ? { triggers: out.triggers.slice(0, 5).map((t, i) => draftTrigger(t, `t${i + 1}`, home)) } : {}),
+      ...(out.triggers.length
+        ? { triggers: out.triggers.slice(0, 5).map((t, i) => draftTrigger(t, `t${i + 1}`, home)) }
+        : {}),
     };
+  }
+}
+
+/** A command that ran but failed; `output` is what it printed. */
+class StepFailedWithOutput extends FridayError {
+  constructor(
+    message: string,
+    readonly output: string,
+  ) {
+    super('tool', message);
   }
 }

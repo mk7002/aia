@@ -106,3 +106,16 @@ Folders only organise shortcuts: moving one never changes what it does, so it do
 - **Values typed at run time can't inject options.** A value can't turn into an option flag (a branch like `--force` is rejected), and commands never run through a shell.
 - **Running from chat always asks first.** FRIDAY's `run_shortcut` tool requires approval each time.
 - **Each memory chip has its own shortcuts,** which are included in its backups.
+
+
+## Testing a website
+
+The **Test a website** template runs your automated test cases and has Claude write the conclusion:
+
+1. **Run the test cases** runs `npm test` in the shortcut's folder (for example a Playwright project). It is set to *continue if this fails*: when tests fail, everything the command printed is still passed on.
+2. **Write the test report**: Claude reads the results (and `test-results/results.json` if it needs detail) and replies with a verdict (✅ PASS / ⚠️ PASS WITH WARNINGS / ❌ FAIL), a summary table, each failure with its likely cause and a fix, warnings, what was covered, and a conclusion. It is told not to run commands, change files or visit the site.
+3. The report is copied to the clipboard and announced in a notification.
+
+Add a trigger (for example every weekday at 09:00) to test the site automatically.
+
+Any failing command step now keeps its output for later steps, so you can also use this with other test runners (`npm test`, `flutter test`, `./gradlew test` and so on).

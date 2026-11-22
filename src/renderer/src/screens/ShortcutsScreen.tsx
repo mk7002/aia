@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileSearch,
   FileText,
+  FlaskConical,
   GitBranch,
   Hammer,
   Heart,
@@ -140,6 +141,7 @@ const ICONS: Record<string, typeof Zap> = {
   FolderOpen,
   GitBranch,
   SquareTerminal,
+  FlaskConical,
 };
 
 export function ShortcutIcon({ name, className }: { name: string; className?: string }) {

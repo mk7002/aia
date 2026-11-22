@@ -617,4 +617,41 @@ describe('Claude doing work inside a shortcut', () => {
     expect(git(dir, 'branch', '--show-current')).toBe('main');
     expect(git(dir, 'status', '--porcelain')).toBe('');
   });
+
+  it('tests a website: failing test cases still reach Claude, which writes the report', async () => {
+    const report = '**Verdict** ❌ FAIL\n\n1 of 2 tests failed: TC02 search.\n\n**Conclusion** Search is broken.';
+    const { fetch, requests } = createFakeFetch(() => sseResponse(sseEvents([{ type: 'text', text: report }])));
+    const t = await app({ fetch });
+    const dir = path.join(t.dir, 'site-tests');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', private: true, scripts: { test: 'node run.js' } }));
+    writeFileSync(
+      path.join(dir, 'run.js'),
+      "console.log('  ✓ TC01 home page loads (1.2s)');\nconsole.log('  ✘ TC02 search for TCS (20.0s)');\nconsole.error('Error: expected #stockSymbol to be TCS.NS');\nconsole.log('  1 failed, 1 passed');\nprocess.exit(1);\n",
+    );
+    await authorize(t, dir);
+
+    const tpl = SHORTCUT_TEMPLATES.find((x) => x.key === 'test-website')!;
+    expect(() => validateDraft({ ...instantiateTemplate(tpl), folder: dir })).not.toThrow();
+    const s = await t.app.shortcuts.save(undefined, { ...instantiateTemplate(tpl), folder: dir });
+    t.app.shortcuts.trust(s.id);
+    const run = (await t.app.shortcuts.waitFor(t.app.shortcuts.start(s.id, {}).id))!;
+
+    expect(run.steps.map((x) => [x.stepId, x.status])).toEqual([
+      ['tests', 'failed'], // some tests failed…
+      ['report', 'done'], // …and the report is still written
+      ['copy', 'done'],
+      ['notify', 'done'],
+    ]);
+    expect(run.steps[0]!.error).toMatch(/npm exited with code 1/);
+    expect(run.steps[0]!.output).toContain('✘ TC02 search for TCS');
+    expect(run.steps[1]!.output).toBe(report);
+    expect(t.desktop.clip()).toBe(report);
+    // Claude received the real test output, including the failure details from stderr.
+    const prompt = JSON.stringify(requests[0]!.body);
+    expect(prompt).toContain('✘ TC02 search for TCS');
+    expect(prompt).toContain('expected #stockSymbol to be TCS.NS');
+    expect(prompt).toContain('[exit code 1]');
+    expect(prompt).toContain('**Conclusion**');
+  });
 });
