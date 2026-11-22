@@ -1,3 +1,4 @@
+import { getDraft, setDraft } from '../lib/drafts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ai } from '../lib/assistant';
 import {
@@ -57,7 +58,17 @@ function Composer({
   runId?: string;
 }) {
   const { sendMessage, stop, toast, provider, navigate } = useApp();
-  const [text, setText] = useState('');
+  const [text, setTextState] = useState(() => getDraft(conversationId));
+  // The draft belongs to this conversation: show it again when you come back.
+  const setText = (v: string) => {
+    setTextState(v);
+    setDraft(conversationId, v);
+  };
+  const [shownFor, setShownFor] = useState(conversationId);
+  if (shownFor !== conversationId) {
+    setShownFor(conversationId);
+    setTextState(getDraft(conversationId));
+  }
   const [attachments, setAttachments] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [skillIds, setSkillIds] = useState<string[]>([]);
@@ -276,11 +287,37 @@ export function ChatScreen({ conversationId }: { conversationId: string | null }
     const t = setInterval(() => forceTick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, [run]);
+  // Opening a conversation shows its latest messages. Until you scroll up, the view stays pinned
+  // to the bottom while messages load and render (code highlighting, images change their height).
+  const pinned = useRef(true);
+  useEffect(() => {
+    pinned.current = true;
+  }, [conversationId]);
+  const hasMessages = list.length > 0;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !hasMessages) return;
+    const toBottom = () => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    };
+    toBottom();
+    const onScroll = () => {
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    const content = el.firstElementChild;
+    const ro = typeof ResizeObserver !== 'undefined' && content ? new ResizeObserver(toBottom) : null;
+    if (ro && content) ro.observe(content);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
+    };
+  }, [conversationId, hasMessages]);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 240;
-    if (nearBottom) el.scrollTo({ top: el.scrollHeight });
+    if (pinned.current || nearBottom) el.scrollTo({ top: el.scrollHeight });
   }, [list.length, run?.text, run?.tools.length, myApprovals.length]);
 
   if (!conversationId || !conversation) {

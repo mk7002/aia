@@ -191,6 +191,17 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .no-drag {
   -webkit-app-region: no-drag;
 }
+/*
+ * Window-drag areas (page headers, the chat title bar) swallow clicks even when something is
+ * drawn on top of them, so a popup's ✕ over a header wouldn't respond. Every popup layer opts out.
+ */
+[role='dialog'],
+[role='alertdialog'],
+[role='menu'],
+[role='listbox'],
+.overlay {
+  -webkit-app-region: no-drag;
+}
 .accent-glow {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 24px -6px color-mix(in srgb, var(--accent) 45%, transparent);
 }

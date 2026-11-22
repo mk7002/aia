@@ -179,7 +179,7 @@ export function CommandPalette() {
 
   let lastGroup = '';
   return (
-    <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/45 pt-[12vh] backdrop-blur-[3px]" onMouseDown={close}>
+    <div className="overlay fixed inset-0 z-[90] flex items-start justify-center bg-black/45 pt-[12vh] backdrop-blur-[3px]" onMouseDown={close}>
       <div role="dialog" aria-label="Command palette" className="glass-strong anim-palette hud-border w-[640px] overflow-hidden rounded-2xl border border-line-strong shadow-panel" style={{ background: 'var(--glass-strong)' }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-line px-4">
           <Search className="size-4 text-accent" />

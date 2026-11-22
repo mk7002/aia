@@ -8,6 +8,7 @@ import { bytes, dateTime, timeAgo } from '../lib/format';
 import { Badge, Button, Card, cx, EmptyState, Field, IconButton, Input, Modal, PageHeader, Select, Spinner, Textarea } from '../components/ui';
 import { ImportTab } from './ImportTab';
 import { SyncTab } from './SyncTab';
+import { pickFolder } from '../components/FolderPicker';
 
 const KINDS: MemoryKind[] = ['preference', 'convention', 'decision', 'command', 'fact', 'context'];
 type Tab = 'memories' | 'files' | 'import' | 'sync' | 'backup';
@@ -380,7 +381,7 @@ function AutoBackupCard() {
             className="w-full justify-start"
             icon={<FolderOpen className="size-4" />}
             onClick={async () => {
-              const dir = await call('app:selectDirectory', { title: 'Choose a folder for automatic FRIDAY backups' });
+              const dir = await pickFolder({ title: 'Choose a folder for automatic FRIDAY backups' });
               if (dir) await save({ autoBackupDir: dir });
             }}
           >

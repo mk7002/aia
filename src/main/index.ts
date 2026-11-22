@@ -353,6 +353,17 @@ async function main(): Promise<void> {
       const r = await dialog.showOpenDialog(mainWindow!, { title: title ?? 'Choose a folder', defaultPath, properties: ['openDirectory', 'createDirectory'] });
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
+    confirmDirectory: async (title, dir) => {
+      const r = await dialog.showMessageBox(mainWindow!, {
+        type: 'question',
+        message: 'Use this folder?',
+        detail: `${dir}\n\n${title}`,
+        buttons: ['Use this folder', 'Browse…', 'Cancel'],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      return (['use', 'browse', 'cancel'] as const)[r.response] ?? 'cancel';
+    },
     selectFiles: async () => {
       const r = await dialog.showOpenDialog(mainWindow!, { title: 'Attach files', properties: ['openFile', 'multiSelections'] });
       return r.canceled ? [] : r.filePaths;

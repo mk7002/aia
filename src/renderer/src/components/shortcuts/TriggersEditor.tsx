@@ -10,8 +10,8 @@ import {
   type ShortcutTrigger,
   type TriggerType,
 } from '@shared/shortcuts';
-import { call } from '../../lib/api';
 import { Button, cx, IconButton, Input } from '../ui';
+import { pickFolder } from '../FolderPicker';
 
 const ICON: Record<TriggerType, LucideIcon> = {
   schedule: Clock,
@@ -243,7 +243,9 @@ export function TriggersEditor({
                         icon={<FolderOpen className="size-3.5" />}
                         onClick={async () => {
                           const start = t.folder === '{{folder}}' ? folder : t.folder;
-                          const p = await call('shortcuts:pickFolder', {
+                          const p = await pickFolder({
+                            title: 'Choose the folder for this shortcut',
+                            shortcut: true,
                             defaultPath: start || undefined,
                           }).catch(() => null);
                           if (p) set(i, { ...t, folder: p });

@@ -16,6 +16,8 @@ import { renameConversation, suggestTitle } from '../chat/conversationTitles';
 /** Native capabilities supplied by the Electron shell (stubbed in tests). */
 export interface ShellDeps {
   selectDirectory(title?: string, defaultPath?: string): Promise<string | null>;
+  /** Native "Use this folder?" dialog for a pasted path (so the renderer alone can't authorize one). */
+  confirmDirectory?(title: string, dir: string): Promise<'use' | 'browse' | 'cancel'>;
   selectFiles(): Promise<string[]>;
   selectArchive(): Promise<string | null>;
   openPath(p: string): Promise<void>;
@@ -73,7 +75,7 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'app:dashboard': none,
   'app:toolchains': none,
   'app:openPath': z.object({ path: anyPath }).strict(),
-  'app:selectDirectory': z.object({ title: text(200).optional() }).strict(),
+  'app:selectDirectory': z.object({ title: text(200).optional(), path: anyPath.optional() }).strict(),
   'app:selectFiles': none,
   'app:openExternal': z.object({ url: z.string().url().max(4096) }).strict(),
   'app:diagnostics': none,
@@ -174,7 +176,7 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'shortcuts:cancel': z.object({ runId: id }).strict(),
   'shortcuts:runs': z.object({ shortcutId: id.optional() }).strict(),
   'shortcuts:branches': z.object({ folder: anyPath }).strict(),
-  'shortcuts:pickFolder': z.object({ defaultPath: anyPath.optional() }).strict().optional().or(none),
+  'shortcuts:pickFolder': z.object({ defaultPath: anyPath.optional(), path: anyPath.optional() }).strict().optional().or(none),
   'shortcuts:reveal': z.object({ path: anyPath }).strict(),
   'shortcuts:draft': z.object({ description: z.string().trim().min(3).max(2000) }).strict(),
   'claude:checkLimits': none,
@@ -253,6 +255,29 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     throw new FridayError('permission', `${purpose} must be chosen with the folder picker.`);
   };
 
+  /**
+   * The folder picker. With `typed` (a pasted path) the folder must exist and the user confirms it
+   * in a native dialog — "Browse…" there opens the normal picker at that folder.
+   */
+  const pickDirectory = async (title: string, typed?: string, defaultPath?: string): Promise<string | null> => {
+    let dir: string | null;
+    if (typed?.trim()) {
+      const abs = path.resolve(expandHome(cleanTypedPath(typed)));
+      const st = await fs.stat(abs).catch(() => null);
+      if (!st) throw new FridayError('not_found', `There is no folder at ${abs}.`);
+      if (!st.isDirectory()) throw new FridayError('validation', `${abs} is a file, not a folder.`);
+      const answer = shell.confirmDirectory ? await shell.confirmDirectory(title, abs) : 'browse';
+      if (answer === 'cancel') return null;
+      dir = answer === 'use' ? abs : await shell.selectDirectory(title, abs);
+    } else {
+      dir = await shell.selectDirectory(title, defaultPath);
+    }
+    if (!dir) return null;
+    const real = await fs.realpath(dir).catch(() => dir);
+    dialogApproved.add(real);
+    return real;
+  };
+
   const requireChips = (): ChipService => {
     if (!chips) throw new FridayError('internal', 'Memory chips are not available in this context.');
     return chips;
@@ -279,11 +304,7 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
       if (!isChip && !isInside(abs, app.paths.root) && !app.pathGuard.isAuthorized(abs)) throw new FridayError('permission', 'Only FRIDAY data and authorized directories can be opened.');
       await shell.openPath(abs);
     },
-    'app:selectDirectory': async ({ title }) => {
-      const dir = await shell.selectDirectory(title);
-      if (dir) dialogApproved.add(await fs.realpath(dir).catch(() => dir));
-      return dir;
-    },
+    'app:selectDirectory': ({ title, path: typed }) => pickDirectory(title ?? 'Choose a folder', typed),
     'app:selectFiles': async () => {
       const files = await shell.selectFiles();
       for (const f of files) approvedFiles.add(f);
@@ -507,12 +528,10 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'shortcuts:branches': ({ folder: f }) => app.shortcuts.branches(f),
     // A folder picked here becomes one FRIDAY may work in (the user chose it in a native dialog).
     'shortcuts:pickFolder': async (req) => {
-      const suggested = (req as { defaultPath?: string } | undefined)?.defaultPath;
+      const { defaultPath: suggested, path: typed } = (req ?? {}) as { defaultPath?: string; path?: string };
       const start = suggested ? path.resolve(expandHome(suggested)) : undefined;
-      const dir = await shell.selectDirectory('Choose the folder for this shortcut — use New Folder to create one', start && (await fs.stat(start).catch(() => null)) ? start : undefined);
-      if (!dir) return null;
-      const real = await fs.realpath(dir).catch(() => dir);
-      dialogApproved.add(real);
+      const real = await pickDirectory('Choose the folder for this shortcut — use New Folder to create one', typed, start && (await fs.stat(start).catch(() => null)) ? start : undefined);
+      if (!real) return null;
       const current = app.settings.get().workspace.authorizedDirectories;
       if (!app.pathGuard.isAuthorized(real) && !current.includes(real)) await app.settings.update({ workspace: { authorizedDirectories: [...current, real] } });
       return real;
@@ -587,4 +606,11 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'chips:remove': async ({ path: p }) => requireChips().remove(await knownChip(p)),
 
   };
+}
+
+/** A path as people paste it: quoted, with a file:// prefix, or with shell-escaped spaces. */
+export function cleanTypedPath(raw: string): string {
+  let p = raw.trim().replace(/^(['"])(.*)\1$/, '$2');
+  if (p.startsWith('file://')) p = decodeURIComponent(p.slice('file://'.length));
+  return p.replace(/\\ /g, ' ').replace(/\/+$/, '') || '/';
 }

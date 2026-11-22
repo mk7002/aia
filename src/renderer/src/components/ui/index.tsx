@@ -222,7 +222,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="overlay fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} className={cx('flex max-h-[85vh] w-full flex-col rounded-2xl border border-line-strong bg-elevated shadow-panel fade-in', wide ? 'max-w-4xl' : 'max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 className="font-semibold text-fg">{title}</h2>

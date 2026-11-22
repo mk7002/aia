@@ -51,6 +51,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { pickFolder } from '../components/FolderPicker';
 import type { SkillSummary } from '@shared/types';
 import {
   describeStep,
@@ -741,7 +742,9 @@ function FieldInput({
               size="sm"
               onClick={async () => {
                 try {
-                  const p = await call('shortcuts:pickFolder', {
+                  const p = await pickFolder({
+                    title: 'Choose the folder for this shortcut',
+                    shortcut: true,
                     defaultPath: v && v !== '{{folder}}' ? v : folder || undefined,
                   });
                   if (p) onChange(p);
@@ -1083,9 +1086,11 @@ function Editor({
             <Button
               icon={<FolderOpen className="size-4" />}
               onClick={async () => {
-                const p = await call('shortcuts:pickFolder', { defaultPath: d.folder || undefined }).catch(
-                  () => null,
-                );
+                const p = await pickFolder({
+                  title: 'Choose the folder for this shortcut',
+                  shortcut: true,
+                  defaultPath: d.folder || undefined,
+                }).catch(() => null);
                 if (p) setD({ ...d, folder: p });
               }}
             >

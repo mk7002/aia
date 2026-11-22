@@ -8,6 +8,7 @@ import { useApp } from '../state/store';
 import { call, errorInfo } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { Badge, Button, Card, cx, Field, Input, Modal, PageHeader, Select, Spinner, Toggle } from '../components/ui';
+import { pickFolder } from '../components/FolderPicker';
 
 const SECTIONS = [
   { id: 'ai', label: 'AI' },
@@ -352,7 +353,7 @@ function DataFolderCard() {
   const [plan, setPlan] = useState<DataFolderInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const pick = async () => {
-    const dir = await call('app:selectDirectory', { title: 'Choose a folder for FRIDAY’s data' });
+    const dir = await pickFolder({ title: 'Choose a folder for FRIDAY’s data' });
     if (!dir) return;
     try {
       setPlan(await call('data:inspectFolder', { path: dir }));
@@ -425,7 +426,7 @@ function WorkspaceSection({ settings, save }: SectionProps) {
   const { info, toast } = useApp();
   const [excluded, setExcluded] = useState(settings.workspace.excludedNames.join('\n'));
   const addDir = async () => {
-    const dir = await call('app:selectDirectory', { title: 'Authorize a directory for FRIDAY' });
+    const dir = await pickFolder({ title: 'Authorize a directory for FRIDAY' });
     if (dir && !settings.workspace.authorizedDirectories.includes(dir)) await save({ workspace: { authorizedDirectories: [...settings.workspace.authorizedDirectories, dir] } });
   };
   return (
@@ -436,7 +437,7 @@ function WorkspaceSection({ settings, save }: SectionProps) {
         <div className="mt-3 flex gap-2">
           <Button
             onClick={async () => {
-              const dir = await call('app:selectDirectory', { title: 'Choose the default workspace' });
+              const dir = await pickFolder({ title: 'Choose the default workspace' });
               if (dir) await save({ workspace: { defaultWorkspace: dir } }).then(() => toast('Workspace updated', 'success'));
             }}
           >

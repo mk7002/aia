@@ -6,6 +6,7 @@ import { useApp } from '../state/store';
 import { call, errorInfo } from '../lib/api';
 import { dateTime, timeAgo } from '../lib/format';
 import { Badge, Button, cx, EmptyState, Field, Input, Modal, PageHeader, Spinner, Textarea, Toggle } from '../components/ui';
+import { pickFolder } from '../components/FolderPicker';
 
 const ACCENT_HEX: Record<string, string> = ACCENT_PRESETS;
 
@@ -90,7 +91,7 @@ export function ChipsScreen() {
               size="sm"
               icon={<FolderPlus className="size-3.5" />}
               onClick={async () => {
-                const dir = await call('app:selectDirectory', { title: 'Choose a folder that contains a FRIDAY memory chip' });
+                const dir = await pickFolder({ title: 'Choose a folder that contains a FRIDAY memory chip' });
                 if (dir) await run(() => call('chips:addExisting', { path: dir }), 'Chip added to the library');
               }}
             >
@@ -224,7 +225,7 @@ export function ChipsScreen() {
                 className="flex-1 justify-start"
                 icon={<FolderOpen className="size-4" />}
                 onClick={async () => {
-                  const dir = await call('app:selectDirectory', { title: 'Where should this chip live?' });
+                  const dir = await pickFolder({ title: 'Where should this chip live?' });
                   if (dir) setForm({ ...form, location: dir });
                 }}
               >

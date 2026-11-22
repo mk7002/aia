@@ -119,3 +119,10 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
 - Never offered or applied to shells, inline code, destructive, publishing, sensitive-file or overwrite approvals, or arguments outside the authorized folders.
 - `php -l`, `ruby -c`, `node --check` on plain files and interpreter `--version` are now classed as safe.
 - Settings → Permissions lists the rules with Remove. Tests: `tests/commandRules.test.ts` (5) and an Always allow step in `tests/ui/app.test.tsx`.
+
+## Phase 17 — Paste folder paths, chat opens at the bottom, drafts
+
+- Every folder chooser opens one dialog (`components/FolderPicker.tsx`): paste a path (quotes, `~`, `file://`, `\ ` accepted) or Browse…. The main process checks that the folder exists, then a native "Use this folder?" dialog confirms it before it is authorized, so the renderer alone still can't grant access.
+- Opening a conversation scrolls to the latest message and stays pinned while it renders, until you scroll up.
+- Unsent chat text is saved per conversation (`lib/drafts.ts`, local storage) and restored when you come back, even after a restart. Sending clears it.
+- Tests: `tests/folderPaste.test.ts`, `tests/ui/folderDraft.test.tsx`; checked in the real app with a 40-message conversation.

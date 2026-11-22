@@ -77,7 +77,7 @@ export function BootSequence() {
   const complete = shown >= lines.length && lines.length > 0;
   return (
     <div
-      className="fixed inset-0 z-[100] flex cursor-pointer flex-col items-center justify-center bg-bg"
+      className="overlay fixed inset-0 z-[100] flex cursor-pointer flex-col items-center justify-center bg-bg"
       style={complete ? { animation: 'boot-out 600ms 300ms var(--ease-out) forwards' } : undefined}
       onClick={finish}
       data-testid="boot-sequence"

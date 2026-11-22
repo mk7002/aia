@@ -4,6 +4,7 @@ import type { SyncStatus } from '@shared/types';
 import { useApp } from '../state/store';
 import { call, errorInfo } from '../lib/api';
 import { Badge, Button, Card, Field, Select, StatusDot, Toggle } from '../components/ui';
+import { pickFolder } from '../components/FolderPicker';
 
 const ago = (iso: string | null) => {
   if (!iso) return 'never';
@@ -57,7 +58,7 @@ export function SyncTab() {
     guard('ai-toggle', async () => {
       let watchDir = ai?.watchDir;
       if (on && !watchDir) {
-        watchDir = (await call('app:selectDirectory', { title: 'Choose the folder where your Claude exports download (usually Downloads)' })) ?? '';
+        watchDir = (await pickFolder({ title: 'Choose the folder where your Claude exports download (usually Downloads)' })) ?? '';
         if (!watchDir) return;
       }
       await updateSettings({ sync: { claudeAi: { enabled: on, watchDir } } });

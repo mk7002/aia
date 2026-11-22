@@ -52,7 +52,8 @@ export interface IpcContract {
   'app:dashboard': { req: void; res: DashboardData };
   'app:toolchains': { req: void; res: ToolchainInfo[] };
   'app:openPath': { req: { path: string }; res: void };
-  'app:selectDirectory': { req: { title?: string }; res: string | null };
+  /** `path`: a pasted folder path, confirmed by the user in a native dialog. */
+  'app:selectDirectory': { req: { title?: string; path?: string }; res: string | null };
   'app:selectFiles': { req: void; res: string[] };
   'app:openExternal': { req: { url: string }; res: void };
   'app:diagnostics': { req: void; res: string };
@@ -154,7 +155,7 @@ export interface IpcContract {
   'shortcuts:cancel': { req: { runId: string }; res: void };
   'shortcuts:runs': { req: { shortcutId?: string }; res: ShortcutRun[] };
   'shortcuts:branches': { req: { folder: string }; res: string[] };
-  'shortcuts:pickFolder': { req: { defaultPath?: string } | void; res: string | null };
+  'shortcuts:pickFolder': { req: { defaultPath?: string; path?: string } | void; res: string | null };
   'shortcuts:reveal': { req: { path: string }; res: void };
   'shortcuts:draft': { req: { description: string }; res: ShortcutDraft };
   'claude:checkLimits': { req: void; res: ClaudeLimits };

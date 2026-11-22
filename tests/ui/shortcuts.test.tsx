@@ -228,6 +228,7 @@ describe('shortcut folder in a blank shortcut', () => {
     const editor = screen.getByRole('dialog', { name: 'New shortcut' });
     expect(within(editor).getByText('Works in folder (optional)')).toBeInTheDocument();
     await userEvent.click(within(editor).getByRole('button', { name: 'Choose folder…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Browse…' }));
     expect(await within(editor).findByText('~/365Days')).toBeInTheDocument();
     await userEvent.click(within(editor).getByRole('button', { name: 'Add step' }));
     await userEvent.click(within(editor).getByRole('menuitem', { name: /Run command/ }));

@@ -7,6 +7,7 @@ import { call, errorInfo } from '../lib/api';
 import { taskTone, TASK_STATUS_LABEL, timeAgo } from '../lib/format';
 import { Badge, Button, Card, cx, EmptyState, Field, Input, Modal, PageHeader, Spinner, Textarea } from '../components/ui';
 import { Markdown } from '../components/Markdown';
+import { pickFolder } from '../components/FolderPicker';
 
 export function ProjectsScreen({ projectId }: { projectId?: string }) {
   const { navigate, toast } = useApp();
@@ -21,7 +22,7 @@ export function ProjectsScreen({ projectId }: { projectId?: string }) {
   const addExisting = async () => {
     setAdding(true);
     try {
-      const dir = await call('app:selectDirectory', { title: 'Add an existing project' });
+      const dir = await pickFolder({ title: 'Add an existing project' });
       if (!dir) return;
       const p = await call('projects:add', { path: dir });
       toast(`Added ${p.name} (${p.fileCount} files indexed)`, 'success');

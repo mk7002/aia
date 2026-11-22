@@ -1,3 +1,4 @@
+import { FolderPickerHost } from './components/FolderPicker';
 import { useEffect, useState } from 'react';
 import { DailyScreen } from './screens/DailyScreen';
 import { applyAppearance } from './lib/appearance';
@@ -118,6 +119,7 @@ export function App() {
         {route.name === 'settings' && <SettingsScreen section={route.section} />}
       </main>
       <Toasts />
+      <FolderPickerHost />
       <CommandPalette />
       <BootSequence />
     </div>
