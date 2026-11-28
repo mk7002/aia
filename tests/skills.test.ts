@@ -14,7 +14,7 @@ describe('skills', () => {
     t = await createTestApp();
     const skills = await t.app.skills.list();
     expect(skills.map((x) => x.id)).toEqual(expect.arrayContaining(['correct-grammar', 'draft-email', 'summarize-document', 'translate-text', 'plan-my-day', 'research-topic', 'summarize-daily-work', 'create-new-project', 'debug-build-failure']));
-    expect(skills).toHaveLength(9);
+    expect(skills).toHaveLength(9 + 13); // everyday skills + Engineering Mode (12 commands + principles)
     expect(skills.every((s) => s.enabled && s.builtIn)).toBe(true);
     expect(skills.some((s) => s.id === 'sdk-parity-analysis')).toBe(false);
     const match = await t.app.skills.match('Find why the latest Gradle build is failing');

@@ -1,5 +1,7 @@
+import { commandPrefix } from '@shared/engineering';
+import { ai } from '../lib/assistant';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Activity, BarChart3, Boxes, Brain, CalendarClock, Cpu, LayoutDashboard, ListChecks, MessageSquare, MessageSquarePlus, Moon, Play, Search, Settings, Sparkles, Square, Volume2, VolumeX, Workflow, Zap, Flame } from 'lucide-react';
+import { Activity, BarChart3, Boxes, Brain, CalendarClock, Cpu, LayoutDashboard, ListChecks, MessageSquare, MessageSquarePlus, Moon, Play, Search, Settings, Sparkles, Square, Volume2, VolumeX, Workflow, Zap, Flame, Wrench } from 'lucide-react';
 import type { ChipInfo, Project } from '@shared/types';
 import type { Shortcut } from '@shared/shortcuts';
 import { useApp, type Route } from '../state/store';
@@ -62,6 +64,7 @@ export function CommandPalette() {
   const commands = useMemo<Command[]>(() => {
     const nav: Array<[string, Route, typeof Search, string?]> = [
       ['Dashboard', { name: 'dashboard' }, LayoutDashboard, 'home briefing status'],
+      ['Engineering', { name: 'engineering' }, Wrench, `engineering mode ${commandPrefix(ai())}-mode friday-mode agents review tests build rollback`],
       ['Memory chips', { name: 'chips' }, Cpu, 'jarvis persona load switch'],
       ['Challenges', { name: 'challenges' }, Flame, 'habits streak check in 365 days goals'],
       ['Shortcuts', { name: 'shortcuts' }, Workflow, 'automation run buttons workflow'],

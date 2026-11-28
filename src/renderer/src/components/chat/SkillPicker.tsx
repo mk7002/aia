@@ -1,3 +1,5 @@
+import { skillCommand, skillDisplayName } from '@shared/engineering';
+import { ai } from '../../lib/assistant';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Search, Wand2, X } from 'lucide-react';
 import type { SkillSummary } from '@shared/types';
@@ -51,7 +53,7 @@ export function SkillPicker({
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     return skills
-      .filter((s) => !t || `${s.name} ${s.description}`.toLowerCase().includes(t))
+      .filter((s) => !t || `${skillDisplayName(s.id, s.name, ai())} ${skillCommand(s.id, ai())} ${s.description}`.toLowerCase().includes(t.replace(/^\//, '')))
       .sort((a, b) => Number(b.enabled) - Number(a.enabled));
   }, [skills, q]);
 
@@ -168,7 +170,8 @@ export function SkillPicker({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 text-[0.88em] font-medium text-fg">
-                      {s.name}
+                      {skillDisplayName(s.id, s.name, ai())}
+                      <span className="font-mono text-[0.8em] font-normal text-faint">{skillCommand(s.id, ai())}</span>
                       {!s.enabled && (
                         <span className="text-[0.82em] font-normal text-warning">
                           {s.requiresReview ? 'needs review' : 'off'}

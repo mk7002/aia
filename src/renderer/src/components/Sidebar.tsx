@@ -24,6 +24,7 @@ import {
   Settings,
   Sparkles,
   Square,
+  Wrench,
 } from 'lucide-react';
 import type { Conversation } from '@shared/types';
 import { ClaudePulse } from './ClaudeActivity';
@@ -47,6 +48,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: 'Workspace',
     items: [
+      { route: { name: 'engineering' }, label: 'Engineering', icon: Wrench },
       { route: { name: 'challenges' }, label: 'Challenges', icon: Flame },
       { route: { name: 'shortcuts' }, label: 'Shortcuts', icon: Workflow },
       { route: { name: 'projects' }, label: 'Projects', icon: Boxes },
@@ -118,6 +120,7 @@ export function Sidebar() {
     setPaletteOpen,
   } = useApp();
   const chipName = info?.chip.name ?? 'FRIDAY';
+  const commandStyle = settings?.appearance.style !== 'classic' && settings?.appearance.theme !== 'light';
   const orb = useOrbState();
   const [search, setSearch] = useState('');
   const collapsed = settings?.appearance.sidebarCollapsed ?? false;
@@ -206,6 +209,11 @@ export function Sidebar() {
                 >
                   {chipName.toUpperCase()}
                 </span>
+                {commandStyle && (
+                  <span className="block text-[0.6em] font-semibold tracking-[0.34em] text-accent/80">
+                    COMMAND CENTER
+                  </span>
+                )}
                 <span
                   className="flex items-center gap-1.5 text-[0.76em] text-muted"
                   data-testid="friday-status"
@@ -303,7 +311,7 @@ export function Sidebar() {
                       key={n.label}
                       onClick={() => navigate(n.route)}
                       className={cx(
-                        'group relative flex h-[30px] items-center gap-2.5 rounded-lg text-[0.88em] transition-colors',
+                        'nav-item group relative flex h-[30px] items-center gap-2.5 rounded-lg text-[0.88em] transition-colors',
                         collapsed ? 'w-10 justify-center' : 'w-full px-2.5',
                         active
                           ? 'bg-surface-3 text-fg shadow-[inset_0_1px_0_var(--highlight)]'

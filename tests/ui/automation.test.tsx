@@ -64,11 +64,13 @@ describe('daily standup and wrap-up screen', () => {
       createdAt: now(),
     });
     const copied: string[] = [];
+    // FRIDAY copies through the main process (the browser clipboard is blocked in the app).
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: async (t: string) => void copied.push(t) },
+      value: { writeText: async () => Promise.reject(new Error('Write permission denied.')) },
       configurable: true,
     });
     Object.assign(b.handlers, {
+      'app:copy': ({ text }: { text: string }) => void copied.push(text),
       'daily:get': () => ({ settings, reports }),
       'daily:generate': ({ kind }: { kind: DailyReport['kind'] }) => {
         const r =

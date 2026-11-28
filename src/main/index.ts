@@ -377,6 +377,7 @@ async function main(): Promise<void> {
       if (err) throw new Error(err);
     },
     openExternal: (url) => shell.openExternal(url),
+    writeClipboard: (text) => clipboard.writeText(text),
     showItemInFolder: (p) => shell.showItemInFolder(p),
     banner: (action, id) => (action === 'click' ? banners.click(id) : banners.close(id)),
     setDataDir: async (dir) => {

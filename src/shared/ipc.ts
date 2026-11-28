@@ -3,6 +3,7 @@
 import type { ChatModels } from './models';
 import type { DailyKind, DailyReport, DailySchedule, DailySettings } from './daily';
 import type { Shortcut, ShortcutDraft, ShortcutRun } from './shortcuts';
+import type { EngineeringDetail, EngineeringSession, RollbackResult } from './engineering';
 import type { Challenge, ChallengeDraft } from './challenges';
 import type {
   SyncStatus,
@@ -56,6 +57,7 @@ export interface IpcContract {
   'app:selectDirectory': { req: { title?: string; path?: string }; res: string | null };
   'app:selectFiles': { req: void; res: string[] };
   'app:openExternal': { req: { url: string }; res: void };
+  'app:copy': { req: { text: string }; res: void };
   'app:diagnostics': { req: void; res: string };
   'usage:summary': { req: void; res: UsageSummary };
   'system:vitals': { req: void; res: SystemVitals };
@@ -147,6 +149,13 @@ export interface IpcContract {
   'daily:generate': { req: { kind: DailyKind }; res: DailyReport };
   'daily:settings': { req: { standup?: Partial<DailySchedule>; wrapup?: Partial<DailySchedule> }; res: DailySettings };
   'daily:answer': { req: { id: string; text: string }; res: DailyReport };
+  'engineering:list': { req: void; res: EngineeringSession[] };
+  'engineering:get': { req: { id: string }; res: EngineeringDetail };
+  /** Restore the originals of every file the session changed (the UI confirms first). */
+  'engineering:rollback': { req: { id: string }; res: RollbackResult };
+  /** Continue an interrupted, failed or stopped session from its checkpoint. */
+  'engineering:resume': { req: { id: string }; res: { conversationId: string; runId: string } };
+  'engineering:stop': { req: { id: string }; res: void };
   'shortcuts:automations': { req: { paused?: boolean } | void; res: { paused: boolean } };
   'shortcuts:createFolder': { req: { folder: string }; res: string[] };
   'shortcuts:renameFolder': { req: { from: string; to: string }; res: string[] };
@@ -199,7 +208,7 @@ export type IpcRequest<C extends IpcChannel> = IpcContract[C]['req'];
 export type IpcResponse<C extends IpcChannel> = IpcContract[C]['res'];
 
 export const IPC_CHANNELS = [
-  'app:info', 'app:dashboard', 'app:toolchains', 'app:openPath', 'app:selectDirectory', 'app:selectFiles', 'app:openExternal', 'app:diagnostics', 'usage:summary', 'usage:conversation', 'system:vitals', 'briefing:get', 'voice:speak', 'voice:stop', 'voice:voices',
+  'app:info', 'app:dashboard', 'app:toolchains', 'app:openPath', 'app:selectDirectory', 'app:selectFiles', 'app:openExternal', 'app:copy', 'app:diagnostics', 'usage:summary', 'usage:conversation', 'system:vitals', 'briefing:get', 'voice:speak', 'voice:stop', 'voice:voices',
   'routines:list', 'routines:create', 'routines:setEnabled', 'routines:delete', 'window:quickAsk', 'window:showMain', 'banner:click', 'banner:close',
   'settings:get', 'settings:update', 'data:inspectFolder', 'data:relocate',
   'provider:status', 'provider:refreshStatus', 'provider:setApiKey', 'provider:removeApiKey', 'provider:test', 'provider:listModels',
@@ -211,7 +220,7 @@ export const IPC_CHANNELS = [
   'memory:readFile', 'memory:writeFile', 'memory:consolidate', 'memory:reindex', 'memory:approve',
   'import:selectSource', 'import:preview', 'import:run', 'import:status', 'import:distill', 'import:cancel', 'sync:status', 'sync:run', 'claude:activity', 'claude:checkLimits',
   'challenges:list', 'challenges:save', 'challenges:delete', 'challenges:archive', 'challenges:duplicate', 'challenges:checkIn', 'challenges:addValue', 'challenges:plan', 'challenges:coach',
-  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
+  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
   'backup:create', 'backup:validate', 'backup:restore', 'backup:selectArchive', 'backup:autoStatus', 'backup:runAuto',
   'projects:list', 'projects:get', 'projects:add', 'projects:update', 'projects:remove', 'projects:reindex',
   'skills:list', 'skills:get', 'skills:save', 'skills:setEnabled',

@@ -1,3 +1,4 @@
+import { copyText } from '../lib/clipboard';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ai } from '../lib/assistant';
 import {
@@ -575,8 +576,12 @@ function RunDetails({ run }: { run: ShortcutRun }) {
               variant="ghost"
               icon={<Copy className="size-3.5" />}
               onClick={async () => {
-                await navigator.clipboard.writeText(run.output!);
-                toast('Copied', 'success');
+                try {
+                  await copyText(run.output!);
+                  toast('Copied', 'success');
+                } catch (e) {
+                  toast(`Couldn’t copy: ${errorInfo(e).message}`, 'error');
+                }
               }}
             >
               Copy

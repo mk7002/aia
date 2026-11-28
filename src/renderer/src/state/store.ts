@@ -12,6 +12,7 @@ export type Route =
   | { name: 'shortcuts'; shortcutId?: string; run?: boolean }
   | { name: 'challenges'; challengeId?: string }
   | { name: 'daily'; reportId?: string }
+  | { name: 'engineering'; sessionId?: string }
   | { name: 'projects'; projectId?: string }
   | { name: 'tasks'; taskId?: string }
   | { name: 'memory' }
@@ -59,6 +60,8 @@ interface State {
   challengeTick: number;
   /** Bumped when a standup / wrap-up is written. */
   dailyTick: number;
+  /** Latest state of each Engineering Mode session seen in this window (live updates). */
+  engineering: Record<string, import('@shared/engineering').EngineeringSession>;
   /** What Claude is doing: FRIDAY's own requests, other Claude Code sessions on this Mac, plan limits. */
   claude: { jobs: ClaudeJob[]; sessions: ClaudeSession[]; limits: ClaudeLimits | null; sessionsAt: number };
   refreshClaude(): Promise<void>;
@@ -102,6 +105,7 @@ export const useApp = create<State>((set, get) => ({
   shortcutRuns: {},
   challengeTick: 0,
   dailyTick: 0,
+  engineering: {},
   claude: { jobs: [], sessions: [], limits: null, sessionsAt: 0 },
   async refreshClaude() {
     try {
@@ -197,6 +201,10 @@ export const useApp = create<State>((set, get) => ({
   handleEvent(e) {
     if (e.type === 'voice') {
       set({ speaking: e.speaking });
+      return;
+    }
+    if (e.type === 'engineering_updated') {
+      set((s) => ({ engineering: { ...s.engineering, [e.session.id]: e.session } }));
       return;
     }
     if (e.type === 'daily_report') {

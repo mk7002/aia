@@ -1,3 +1,4 @@
+import { EngineeringScreen } from './screens/EngineeringScreen';
 import { FolderPickerHost } from './components/FolderPicker';
 import { useEffect, useState } from 'react';
 import { DailyScreen } from './screens/DailyScreen';
@@ -109,6 +110,7 @@ export function App() {
         {route.name === 'usage' && <UsageScreen />}
         {route.name === 'challenges' && <ChallengesScreen challengeId={route.challengeId} />}
         {route.name === 'daily' && <DailyScreen reportId={route.reportId} />}
+        {route.name === 'engineering' && <EngineeringScreen sessionId={route.sessionId} />}
         {route.name === 'shortcuts' && <ShortcutsScreen shortcutId={route.shortcutId} autoRun={route.run} />}
         {route.name === 'routines' && <RoutinesScreen />}
         {route.name === 'projects' && <ProjectsScreen projectId={route.projectId} />}

@@ -3,6 +3,8 @@ import type { MemoryService } from '../brain/memoryService';
 import type { ProjectService } from '../projects/projectService';
 import type { SkillService } from '../skills/skillService';
 import { truncate } from '../core/util';
+import { isEngineeringSkill, PRINCIPLES_SKILL_ID } from '../skills/engineeringSkills';
+import { personalizeEngineering, skillCommand } from '@shared/engineering';
 
 const CORE_FILE_LIMIT = 24_000;
 
@@ -52,6 +54,28 @@ export class ContextBuilder {
     ].join('\n\n---\n\n');
   }
 
+  /** Engineering Mode: the principles (always) and how FRIDAY's engineering tools fit together. */
+  private async engineeringBlock(ids: string[]): Promise<string> {
+    let principles = '';
+    try {
+      const p = await this.d.skills.get(PRINCIPLES_SKILL_ID);
+      if (p.enabled) principles = truncate(p.body, 8_000);
+    } catch {
+      /* deleted by the user */
+    }
+    const chip = this.d.chipName?.() ?? 'FRIDAY';
+    return personalizeEngineering([
+      `ENGINEERING MODE is on (${ids.filter(isEngineeringSkill).map((i) => skillCommand(i, chip)).join(', ')}).`,
+      principles || '(The engineering principles skill is missing or disabled; follow the rules of careful, verified engineering anyway.)',
+      '## Engineering tools',
+      '- `engineering_stage`: record the workflow and the current pipeline stage (understand → inspect → identify → workflow → plan → approval → implement → test → review → verify → report → reflect). Call it as you enter each stage; it checkpoints the session so it can be resumed, and the user follows it on the Engineering screen.',
+      '- `delegate_agents`: run specialist agents (architect, developer, reviewer, tester, security). Reviewer/architect/security are read-only; tester may also run commands; developers may only write the files you assign them. FRIDAY decides whether they can safely run in parallel and tells you.',
+      '- Before an engineering task first changes a file, FRIDAY saves its original so the user can roll back.',
+      '- "Verified" in your report must correspond to a command FRIDAY ran that exited 0.',
+      `- The user types these commands with your name: ${['mode', 'architect', 'investigate', 'swarm', 'review', 'verify', 'refactor', 'security', 'blast-radius', 'why', 'reflect'].map((c) => skillCommand('friday-' + c, chip)).join(', ')}. Use those names when you suggest one; skill ids for load_skill stay friday-*.`,
+    ].join('\n\n'), chip);
+  }
+
   async build(request: string, projectId: string | null, opts: { skillIds?: string[] } = {}): Promise<BuiltContext> {
     const s = this.d.settings();
     const parts: string[] = [];
@@ -96,12 +120,21 @@ export class ContextBuilder {
 
     // Skills the user picked explicitly are loaded in full; otherwise suggest matches.
     const picked: string[] = [];
-    for (const id of (opts.skillIds ?? []).slice(0, 5)) {
+    const ids = (opts.skillIds ?? []).slice(0, 5);
+    const engineering = ids.some(isEngineeringSkill);
+    if (engineering) parts.push(await this.engineeringBlock(ids));
+    for (const id of ids) {
+      if (engineering && id === PRINCIPLES_SKILL_ID) continue;
       try {
         const sk = await this.d.skills.get(id);
         if (!sk.enabled) continue;
         this.d.skills.recordRun(sk.id, null, 'loaded', 'selected by user');
-        picked.push(`# Skill: ${sk.name} (id: ${sk.id})\n${truncate(sk.body, 12_000)}`);
+        const chip = this.d.chipName?.() ?? 'FRIDAY';
+        picked.push(
+          isEngineeringSkill(sk.id)
+            ? personalizeEngineering(`# Skill: ${sk.name} (id: ${sk.id})\n${truncate(sk.body, 12_000)}`, chip)
+            : `# Skill: ${sk.name} (id: ${sk.id})\n${truncate(sk.body, 12_000)}`,
+        );
       } catch {
         /* deleted since it was picked */
       }

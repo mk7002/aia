@@ -1,3 +1,5 @@
+import { isEngineeringSkill, parseSkillCommands } from '../skills/engineeringSkills';
+import { skillDisplayName } from '@shared/engineering';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type {
@@ -20,7 +22,7 @@ import type { ConversationRepo, TaskRepo, UsageRepo } from '../db/repos';
 import type { AIProvider, ChatTurn, ContentPart, GenerateResult } from '../providers/types';
 import type { ToolRegistry } from '../tools/registry';
 import { wrapUntrusted } from '../tools/registry';
-import type { ToolContext, ToolServices } from '../tools/types';
+import type { AgentRunRequest, AgentRunResult, ToolContext, ToolServices } from '../tools/types';
 import type { ApprovalService } from './approvals';
 import type { ContextBuilder } from './contextBuilder';
 import { runClaudeCode } from '../providers/claudeCode/runner';
@@ -58,11 +60,14 @@ export interface SendInput {
   attachments?: string[];
   /** Skills the user picked in the composer (already validated as enabled). */
   skills?: Array<{ id: string; name: string }>;
+  /** Continue this Engineering Mode session (resume from its checkpoint). */
+  engineeringSessionId?: string;
 }
 
 interface Run {
   id: string;
   conversationId: string;
+  engineeringSessionId?: string;
   controller: AbortController;
   done: Promise<void>;
 }
@@ -107,13 +112,18 @@ export class AgentEngine {
     const projectId = input.projectId !== undefined ? input.projectId : conversation.projectId;
     if (input.projectId !== undefined && input.projectId !== conversation.projectId)
       this.d.conversations.setProject(conversation.id, input.projectId);
+    // "/friday-mode …" (or any /skill-id at the start) attaches that skill, like picking it in the composer.
+    const enabled = this.d.services.skills.enabledIds();
+    const commanded = parseSkillCommands(text, new Set(enabled.keys()), this.name());
+    const skills = [...(input.skills ?? [])];
+    for (const id of commanded) if (!skills.some((s) => s.id === id)) skills.push({ id, name: skillDisplayName(id, enabled.get(id) ?? id, this.name()) });
     const userMessage = this.d.conversations.addMessage({
       conversationId: conversation.id,
       role: 'user',
       text,
       status: 'complete',
       taskId: null,
-      skills: input.skills?.slice(0, 5),
+      skills: skills.length ? skills.slice(0, 5) : undefined,
     });
     // Only placeholder titles are replaced; titles set by the user or by FRIDAY (routines) are kept.
     if (conversation.messageCount === 0 && ['New conversation', 'Quick Ask', 'Conversation', ''].includes(conversation.title)) {
@@ -130,7 +140,7 @@ export class AgentEngine {
         ),
       });
     }
-    return this.start(conversation.id, projectId, userMessage, input.attachments ?? []);
+    return this.start(conversation.id, projectId, userMessage, input.attachments ?? [], input.engineeringSessionId);
   }
 
   /** Re-run the last user message (after an error or cancellation). */
@@ -174,10 +184,11 @@ export class AgentEngine {
     projectId: string | null,
     userMessage: Message,
     attachments: string[],
+    engineeringSessionId?: string,
   ): { runId: string; done: Promise<void> } {
     const runId = newId();
     const controller = new AbortController();
-    const run: Run = { id: runId, conversationId, controller, done: Promise.resolve() };
+    const run: Run = { id: runId, conversationId, controller, done: Promise.resolve(), engineeringSessionId };
     this.runs.set(runId, run);
     const conv = this.d.conversations.find(conversationId);
     const title = conv?.title ?? '';
@@ -315,6 +326,18 @@ export class AgentEngine {
       if (refs.length)
         this.d.emit({ type: 'memory_used', runId: run.id, conversationId: run.conversationId, refs });
 
+      // Engineering Mode: the task exists from the start and belongs to a session (new or resumed).
+      const engineering = this.d.services.engineering?.();
+      if (engineering && (run.engineeringSessionId || (userMessage.skills ?? []).some((s) => isEngineeringSkill(s.id)))) {
+        const tid = ensureTask();
+        engineering.attach(tid, {
+          title: tasks.get(tid).title,
+          conversationId: run.conversationId,
+          projectId,
+          sessionId: run.engineeringSessionId,
+        });
+      }
+
       const history = await this.buildHistory(run.conversationId, userMessage.id);
       const attachmentText = attachments.length ? await this.readAttachments(attachments) : '';
       const turns: ChatTurn[] = [
@@ -363,6 +386,7 @@ export class AgentEngine {
           services: this.d.services,
           ensureTask,
           progress: (note) => this.phase(run, 'running_tool', note),
+          agents: { run: (req, sig) => runAgent(req, sig) },
         };
         this.phase(run, 'running_tool', name);
         const res = await registry.execute(
@@ -396,6 +420,94 @@ export class AgentEngine {
         activities.push(res.activity);
         emitTask();
         return { content: res.content || '(no output)', isError: res.isError };
+      };
+
+      /**
+       * One specialist agent (Engineering Mode). A real model loop on the same backend, with its
+       * own instructions and a restricted tool list; every call still goes through executeTool
+       * (registry, permissions, approvals, audit log) for this run and task.
+       */
+      const runAgent = async (req: AgentRunRequest, agentSignal: AbortSignal): Promise<AgentRunResult> => {
+        const allowed = new Set(req.allowedTools);
+        const specs = toolSpecs.filter((t) => allowed.has(t.name));
+        const sig = AbortSignal.any([signal, agentSignal]);
+        let toolCalls = 0;
+        const call = async (name: string, input: unknown, s: AbortSignal = sig) => {
+          const short = name.replace(`mcp__${BRIDGE_SERVER_NAME}__`, '');
+          if (!allowed.has(short)) return { content: `Refused: the ${req.role} agent cannot use ${short}.`, isError: true };
+          if ((short === 'write_file' || short === 'edit_file') && req.canWrite) {
+            const target = (input as { path?: unknown } | null)?.path;
+            if (typeof target !== 'string' || !(await req.canWrite(path.resolve(cwd, target))))
+              return { content: `Refused: ${String(target)} is not one of the files assigned to you. Report the change you need instead.`, isError: true };
+          }
+          toolCalls++;
+          req.onToolCall?.(short);
+          return executeTool(short, input, s);
+        };
+        const maxTurns = Math.min(settings.agent.maxIterations, 30);
+        if (settings.ai.provider === 'claude-code') {
+          const cc = this.d.claudeCode;
+          const binary = cc ? await cc.binary() : null;
+          if (!cc || !binary) throw new FridayError('credentials', 'Claude Code is not installed.');
+          const bridge = await startToolBridge({ tools: specs, callTool: (n, i, s) => call(n, i, s) });
+          try {
+            const r = await runClaudeCode(
+              {
+                binary,
+                cwd: cc.cwd,
+                systemPrompt: `${req.system}\n\n---\n\n${CLAUDE_CODE_TOOL_NOTE}`,
+                prompt: req.prompt,
+                mcpConfig: bridge.mcpConfig(),
+                model: modelForProvider(this.d.conversations.find(run.conversationId)?.model, 'claude-code') ?? (cc.model() || undefined),
+                effort: settings.ai.effort,
+                maxTurns,
+                webResearch: false,
+                toolTimeoutMs: settings.agent.taskTimeoutMs,
+                signal: sig,
+              },
+              { onRateLimit: (info) => this.d.monitor?.observeRateLimit(info) },
+            );
+            this.d.usage?.record({ provider: 'claude-code', model: r.model ?? 'claude-code', ...r.usage, conversationId: run.conversationId, taskId });
+            usage.inputTokens += r.usage.inputTokens;
+            usage.outputTokens += r.usage.outputTokens;
+            return { text: (r.texts.join('\n\n') || r.resultText).trim(), toolCalls, turns: toolCalls + 1 };
+          } finally {
+            await bridge.close();
+          }
+        }
+        const provider = this.d.provider();
+        const agentTurns: ChatTurn[] = [{ role: 'user', content: [{ type: 'text', text: req.prompt }] }];
+        const texts: string[] = [];
+        for (let turn = 1; ; turn++) {
+          if (sig.aborted) throw sig.reason ?? new CancelledError();
+          if (turn > maxTurns) {
+            texts.push(`(Stopped after ${maxTurns} turns — the agent's work may be incomplete.)`);
+            return { text: texts.join('\n\n').trim(), toolCalls, turns: turn - 1 };
+          }
+          const result = await provider.streamResponse(
+            { model: chosenModel ?? settings.ai.model, system: req.system, messages: agentTurns, tools: specs, maxTokens: settings.ai.maxOutputTokens, effort: settings.ai.effort, webResearch: false, signal: sig },
+            {},
+          );
+          usage.inputTokens += result.usage.inputTokens;
+          usage.outputTokens += result.usage.outputTokens;
+          this.d.usage?.record({ provider: 'anthropic', model: result.model, ...result.usage, conversationId: run.conversationId, taskId });
+          const t = result.content.filter((p): p is Extract<ContentPart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('');
+          if (t.trim()) texts.push(t.trim());
+          agentTurns.push({ role: 'assistant', content: result.content });
+          if (result.stopReason === 'pause_turn') continue;
+          const calls = result.content.filter((p): p is Extract<ContentPart, { type: 'tool_call' }> => p.type === 'tool_call');
+          if (!calls.length || result.stopReason === 'refusal') return { text: texts.join('\n\n').trim(), toolCalls, turns: turn };
+          if (result.stopReason === 'max_tokens') {
+            agentTurns.push({ role: 'user', content: calls.map((c) => ({ type: 'tool_result' as const, toolCallId: c.id, isError: true, content: 'The tool input was cut off and was NOT executed. Use smaller steps.' })) });
+            continue;
+          }
+          const results: ContentPart[] = [];
+          for (const c of calls) {
+            const res = await call(c.name, c.input);
+            results.push({ type: 'tool_result', toolCallId: c.id, content: res.content, isError: res.isError });
+          }
+          agentTurns.push({ role: 'user', content: results });
+        }
       };
 
       if (settings.ai.provider === 'claude-code') {
@@ -606,6 +718,7 @@ export class AgentEngine {
         iterations,
       });
       this.d.services.skills.recordTaskOutcome(taskId, status === 'completed');
+      this.d.services.engineering?.().taskFinished(taskId, status);
       logger.info(
         'task',
         `task.${status}`,
@@ -836,6 +949,8 @@ export class AgentEngine {
       for (const f of failed) lines.push(`- ${f.tool}: ${truncate(f.error ?? 'failed', 200)}`);
       lines.push('');
     }
+    const engineering = this.d.services.engineering?.().reportSection(taskId);
+    if (engineering) lines.push(engineering, '');
     if (summary) lines.push('### FRIDAY summary', '', summary);
     return lines.join('\n');
   }

@@ -125,6 +125,33 @@ async function main() {
       result({});
       break;
     }
+    case 'delegate': {
+      // The orchestrator delegates to two read-only agents (each a separate fake claude process).
+      const client = await connect();
+      const r = await call(client, 'delegate_agents', {
+        agents: [
+          { role: 'reviewer', brief: 'MODE:agent Review the change for bugs please.' },
+          { role: 'security', brief: 'MODE:agent Security review of the change please.' },
+        ],
+      });
+      say(`Delegated. ${r.text.slice(0, 120)}`);
+      await client.close();
+      result({});
+      break;
+    }
+    case 'agent': {
+      const client = await connect();
+      const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+      const started = Date.now();
+      await new Promise((res) => setTimeout(res, 600));
+      const write = await call(client, 'write_file', { path: 'cc/agent.txt', content: 'should be refused' }).catch((e) => ({ text: String(e), isError: true }));
+      const role = /You are the (\w+) agent/.exec(fs.readFileSync(flag('--system-prompt-file'), 'utf8'))[1];
+      fs.writeFileSync(path.join(process.cwd(), `agent-${role}.json`), JSON.stringify({ tools, started, ended: Date.now(), write }));
+      say(`${role} report.\n\`\`\`findings\n[{"severity":"low","title":"${role} finding","file":"a.ts","line":3,"detail":"d"}]\n\`\`\``);
+      await client.close();
+      result({});
+      break;
+    }
     case 'auth':
       out({ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key · Please run /login', ...session });
       break;

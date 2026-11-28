@@ -39,7 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
     gitWrite: 'ask',
   },
   agent: { maxIterations: 40, taskTimeoutMs: 30 * 60_000, commandTimeoutMs: 10 * 60_000, maxToolRetries: 3 },
-  appearance: { theme: 'dark', accent: 'cyan', customAccent: '#10b981', fontSize: 'medium', sidebarCollapsed: false },
+  appearance: { theme: 'dark', accent: 'cyan', customAccent: '#10b981', fontSize: 'medium', sidebarCollapsed: false, style: 'command' },
   logs: { retentionDays: 30 },
   backup: { autoBackupDir: '', frequency: 'daily', keep: 10 },
   experience: {
@@ -103,6 +103,7 @@ export const SettingsSchema = z.object({
     customAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Custom accent must be a colour like #10b981'),
     fontSize: z.enum(['small', 'medium', 'large']),
     sidebarCollapsed: z.boolean(),
+    style: z.enum(['command', 'classic']),
   }),
   logs: z.object({ retentionDays: z.number().int().min(1).max(3650) }),
   backup: z.object({

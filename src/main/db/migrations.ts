@@ -382,6 +382,27 @@ CREATE TABLE daily_reports (
 CREATE INDEX idx_daily_reports ON daily_reports(kind, day DESC);
 `,
   },
+  {
+    version: 10,
+    name: 'engineering_sessions',
+    sql: `
+-- Engineering Mode sessions: workflow, pipeline stage, agents, findings and file snapshots
+-- (JSON in data). A session spans one or more tasks (resumes add a task).
+CREATE TABLE engineering_sessions (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT,
+  status TEXT NOT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_engineering_updated ON engineering_sessions(updated_at DESC);
+CREATE TABLE engineering_tasks (
+  task_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES engineering_sessions(id) ON DELETE CASCADE
+);
+`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

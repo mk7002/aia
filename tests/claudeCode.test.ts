@@ -213,3 +213,29 @@ describe('helpers', () => {
     expect(p).toBe('<conversation_history>\nUser: hi\n\nFRIDAY: hello\n</conversation_history>\n\n<friday_context>x</friday_context>\n\n<current_request>\nnext\n</current_request>');
   });
 });
+
+describe('Engineering Mode agents on Claude Code', () => {
+  it('each agent is its own Claude Code process with role-limited FRIDAY tools, running in parallel', async () => {
+    t = await ccApp();
+    const r = await run(t.app, '/friday-review MODE:delegate review my change');
+    await r.done;
+    const dir = path.join(t.app.paths.root, 'runtime', 'claude-code');
+    const rev = JSON.parse(readFileSync(path.join(dir, 'agent-REVIEWER.json'), 'utf8'));
+    const sec = JSON.parse(readFileSync(path.join(dir, 'agent-SECURITY.json'), 'utf8'));
+    // Both processes were alive at the same time.
+    expect(rev.started).toBeLessThan(sec.ended);
+    expect(sec.started).toBeLessThan(rev.ended);
+    // Read-only roles: no write tools on the bridge, and a write attempt fails.
+    expect(rev.tools).toContain('read_file');
+    expect(rev.tools).not.toContain('write_file');
+    expect(rev.tools).not.toContain('delegate_agents');
+    expect(rev.write.isError).toBe(true);
+    expect(existsSync(path.join(t.app.workspaceDir(), 'cc', 'agent.txt'))).toBe(false);
+    const s = t.app.engineering.list()[0]!;
+    expect(s.agents.map((a) => [a.role, a.status, a.parallel])).toEqual([
+      ['reviewer', 'done', true],
+      ['security', 'done', true],
+    ]);
+    expect(s.findings.map((f) => f.title).sort()).toEqual(['REVIEWER finding', 'SECURITY finding']);
+  }, 30_000);
+});

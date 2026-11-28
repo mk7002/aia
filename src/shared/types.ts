@@ -100,6 +100,8 @@ export interface AppearanceSettings {
   customAccent: string;
   fontSize: 'small' | 'medium' | 'large';
   sidebarCollapsed: boolean;
+  /** 'command': the Command Center look (navy, glowing panels, HUD dashboard). Dark theme only. */
+  style: 'command' | 'classic';
 }
 
 export interface LogSettings {
@@ -402,6 +404,7 @@ export type AgentEvent =
   | { type: 'challenge_deleted'; id: string }
   | { type: 'challenge_celebrate'; kind: 'perfect_day'; count: number }
   | { type: 'daily_report'; report: import('./daily').DailyReport }
+  | { type: 'engineering_updated'; session: import('./engineering').EngineeringSession }
   | { type: 'shortcut_run'; run: import('./shortcuts').ShortcutRun }
   | { type: 'claude_limits'; limits: ClaudeLimits }
   | { type: 'import_progress'; done: number; total: number; proposed: number; failed: number; current: string | null; finished: boolean }

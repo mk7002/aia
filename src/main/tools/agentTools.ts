@@ -1,3 +1,5 @@
+import { isEngineeringSkill, PRINCIPLES_SKILL_ID } from '../skills/engineeringSkills';
+import { personalizeEngineering, skillIdForCommand } from '@shared/engineering';
 import { z } from 'zod';
 import type { MemoryKind } from '@shared/types';
 import { FridayError } from '../core/errors';
@@ -340,15 +342,28 @@ export const loadSkill = defineTool({
   risk: 'read',
   summarize: (i) => `Load skill ${i.id}`,
   async execute(i, ctx) {
-    const skill = await ctx.services.skills.get(i.id);
+    const chip = ctx.services.assistantName?.() ?? 'FRIDAY';
+    const skill = await ctx.services.skills.get(i.id).catch(async (err) => {
+      const alias = skillIdForCommand(i.id, chip); // jarvis-review → friday-review
+      if (alias === i.id) throw err;
+      return ctx.services.skills.get(alias);
+    });
     if (!skill.enabled)
       throw new FridayError(
         'permission',
         `Skill ${i.id} is disabled or awaiting review in the Skills screen.`,
       );
-    ctx.services.skills.recordRun(i.id, ctx.taskId, 'loaded', null);
+    ctx.services.skills.recordRun(skill.id, ctx.taskId, 'loaded', null);
+    let principles = '';
+    if (isEngineeringSkill(skill.id)) {
+      const p = await ctx.services.skills.get(PRINCIPLES_SKILL_ID).catch(() => null);
+      if (p?.enabled) principles = `\n\n---\n\n# Engineering principles (always apply)\n\n${p.body}`;
+    }
     return {
-      content: `# Skill: ${skill.name}\n(Skill instructions guide the workflow; tool permissions still apply.)\n\n${skill.body}`,
+      content: (() => {
+        const text = `# Skill: ${skill.name}\n(Skill instructions guide the workflow; tool permissions still apply.)\n\n${skill.body}${principles}`;
+        return skill.id.startsWith('friday-') ? personalizeEngineering(text, chip) : text;
+      })(),
       data: { id: skill.id },
     };
   },

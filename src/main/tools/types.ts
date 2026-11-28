@@ -27,6 +27,10 @@ export interface ToolServices {
   shortcuts?: () => import('../shortcuts/shortcutService').ShortcutService;
   challenges?: () => import('../challenges/challengeService').ChallengeService;
   daily?: () => import('../daily/dailyService').DailyService;
+  /** The loaded chip's name (FRIDAY, JARVIS, …). */
+  assistantName?: () => string;
+  /** Engineering Mode sessions (checkpoints, snapshots, agents). */
+  engineering?: () => import('../engineering/engineeringService').EngineeringService;
   /** "Always allow" command rules. */
   commandRules?: import('../security/commandRules').CommandRules;
   /** Rename a conversation and update every window. */
@@ -45,6 +49,25 @@ export interface ToolContext {
   ensureTask: () => string;
   /** Emit a progress note for the UI. */
   progress?: (text: string) => void;
+  /** Run one specialist agent with the current model backend (only inside an agent run). */
+  agents?: { run(req: AgentRunRequest, signal: AbortSignal): Promise<AgentRunResult> };
+}
+
+export interface AgentRunRequest {
+  role: string;
+  system: string;
+  prompt: string;
+  /** The only tools the agent can see and call. */
+  allowedTools: string[];
+  /** Checked before write_file / edit_file run; false refuses the write. */
+  canWrite?: (absolutePath: string) => Promise<boolean>;
+  onToolCall?: (tool: string) => void;
+}
+
+export interface AgentRunResult {
+  text: string;
+  toolCalls: number;
+  turns: number;
 }
 
 export interface Assessment {

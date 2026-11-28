@@ -1,3 +1,4 @@
+import { skillDisplayName } from '@shared/engineering';
 import { getDraft, setDraft } from '../lib/drafts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ai } from '../lib/assistant';
@@ -95,7 +96,10 @@ function Composer({
     if (!t || running || sending) return;
     setSending(true);
     try {
-      const picked = skillIds.map((id) => ({ id, name: skills.find((s) => s.id === id)?.name ?? id }));
+      const picked = skillIds.map((id) => ({
+        id,
+        name: skillDisplayName(id, skills.find((s) => s.id === id)?.name ?? id, ai()),
+      }));
       await sendMessage(
         conversationId,
         t,

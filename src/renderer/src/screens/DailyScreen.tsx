@@ -1,3 +1,4 @@
+import { copyText } from '../lib/clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Moon, RefreshCw, Sun, Sunrise } from 'lucide-react';
 import type { DailyKind, DailyReport, DailySchedule, DailySettings } from '@shared/daily';
@@ -28,13 +29,19 @@ export function useDaily() {
 }
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const toast = useApp((s) => s.toast);
   const [done, setDone] = useState(false);
   return (
     <Button
       size="sm"
       icon={done ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
+        try {
+          await copyText(text);
+        } catch (e) {
+          toast(`Couldn’t copy: ${errorInfo(e).message}`, 'error');
+          return;
+        }
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}

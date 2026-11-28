@@ -1,3 +1,4 @@
+import { ENGINEERING_SKILLS } from './engineeringSkills';
 // Built-in skills. Installed into brain/skills/<id>/SKILL.md only when missing;
 // user edits are preserved.
 
@@ -264,4 +265,5 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
 `,
     ),
   },
+  ...ENGINEERING_SKILLS,
 ];

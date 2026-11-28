@@ -4,8 +4,9 @@ import type { AppearanceSettings } from '@shared/types';
 const VARS = ['--accent', '--accent-strong', '--accent-contrast', '--accent-2'] as const;
 
 /** Apply theme, accent (preset or custom colour) and font size to the document root. */
-export function applyAppearance(a: Pick<AppearanceSettings, 'theme' | 'accent' | 'customAccent' | 'fontSize'>, root = document.documentElement): void {
+export function applyAppearance(a: Pick<AppearanceSettings, 'theme' | 'accent' | 'customAccent' | 'fontSize'> & { style?: AppearanceSettings['style'] }, root = document.documentElement): void {
   root.dataset.theme = a.theme;
+  root.dataset.style = a.style ?? 'command';
   root.dataset.accent = a.accent;
   root.dataset.font = a.fontSize;
   if (a.accent === 'custom') {

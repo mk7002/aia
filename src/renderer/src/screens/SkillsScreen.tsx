@@ -1,3 +1,4 @@
+import { skillCommand, skillDisplayName } from '@shared/engineering';
 import { useCallback, useEffect, useState } from 'react';
 import { ai } from '../lib/assistant';
 import { Plus, ShieldAlert, Sparkles } from 'lucide-react';
@@ -77,7 +78,7 @@ export function SkillsScreen() {
               <button type="button" key={s.id} onClick={() => setSelected(s.id)} className={cx('w-full border-b border-line px-4 py-3 text-left hover:bg-surface-2', selected === s.id && 'bg-surface-2')}>
                 <div className="flex items-center gap-2">
                   <Sparkles className={cx('size-3.5', s.enabled ? 'text-accent' : 'text-faint')} />
-                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{s.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{skillDisplayName(s.id, s.name, ai())}</span>
                   {s.builtIn && <Badge>built-in</Badge>}
                   {!s.enabled && <Badge tone={s.requiresReview ? 'warning' : 'neutral'}>{s.requiresReview ? 'needs review' : 'disabled'}</Badge>}
                 </div>
@@ -94,7 +95,8 @@ export function SkillsScreen() {
             <div className="mx-auto max-w-3xl space-y-4">
               <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[1.25em] font-semibold text-fg">{detail.name}</h2>
+                  <h2 className="text-[1.25em] font-semibold text-fg">{skillDisplayName(detail.id, detail.name, ai())}</h2>
+                  {detail.id.startsWith('friday-') && <p className="font-mono text-[0.82em] text-accent">{skillCommand(detail.id, ai())}</p>}
                   <p className="mt-1 text-muted">{detail.description}</p>
                   <p className="mt-2 text-[0.84em] text-faint"><span className="text-muted">When:</span> {detail.whenToUse}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">

@@ -28,9 +28,11 @@ import {
   Segmented,
   Spinner,
   StatusDot,
+  cx,
 } from '../components/ui';
 import type { FridayErrorInfo } from '@shared/types';
 import { Hero } from '../components/hud/Hero';
+import { CommandBottomBar, CommandGrid, CommandTopBar } from '../components/hud/CommandCenter';
 import { AreaChart, compact, Delta, RingMeter } from '../components/charts';
 import {
   leftPercent,
@@ -247,7 +249,8 @@ function ClaudeWidget() {
 }
 
 export function DashboardScreen() {
-  const { navigate, loadMessages, live, approvals, setProvider } = useApp();
+  const { navigate, loadMessages, live, approvals, setProvider, settings } = useApp();
+  const command = settings?.appearance.style !== 'classic' && settings?.appearance.theme !== 'light';
   const [data, setData] = useState<DashboardData | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [error, setError] = useState<FridayErrorInfo | null>(null);
@@ -286,17 +289,26 @@ export function DashboardScreen() {
   const p = data.provider;
 
   return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader
-        title="Dashboard"
-        subtitle="Live from FRIDAY’s database, data folder and Claude."
-        actions={
-          <Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
-            Refresh
-          </Button>
-        }
-      />
-      <div className="stagger mx-auto max-w-[1400px] space-y-4 px-8 pb-10">
+    <div className="flex h-full flex-col overflow-y-auto">
+      {command ? (
+        <CommandTopBar data={data} />
+      ) : (
+        <PageHeader
+          title="Dashboard"
+          subtitle="Live from FRIDAY’s database, data folder and Claude."
+          actions={
+            <Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => void load()}>
+              Refresh
+            </Button>
+          }
+        />
+      )}
+      <div
+        className={cx(
+          'stagger mx-auto w-full flex-1 space-y-4 pb-10',
+          command ? 'max-w-[1600px] px-6' : 'max-w-[1400px] px-8',
+        )}
+      >
         <Segmented
           label="Dashboard view"
           value={tab}
@@ -323,7 +335,7 @@ export function DashboardScreen() {
         {tab === 'activity' && <ActivityTab data={data} />}
         {tab === 'overview' && (
           <>
-            <Hero />
+            {command ? <CommandGrid data={data} usage={usage} /> : <Hero />}
             {!p.configured && (
               <div className="flex items-center gap-4 rounded-2xl border border-warning/25 bg-gradient-to-r from-warning/[0.09] to-transparent p-4">
                 <span
@@ -349,7 +361,7 @@ export function DashboardScreen() {
 
             <DailyDashboardCard />
 
-        <TodayChallengesCard />
+            <TodayChallengesCard />
 
             <PinnedShortcuts />
 
@@ -358,7 +370,7 @@ export function DashboardScreen() {
               <ClaudeWidget />
             </div>
 
-            <div className="grid grid-cols-5 gap-4">
+            <div className={cx('grid grid-cols-5 gap-4', command && 'hidden')}>
               <Stat label="Conversations" value={data.counts.conversations} icon={MessageSquare} />
               <Stat label="Memories" value={data.counts.memories} icon={Brain} tone="var(--accent-2)" />
               <Stat label="Projects" value={data.counts.projects} icon={Boxes} tone="var(--info)" />
@@ -524,6 +536,7 @@ export function DashboardScreen() {
           </>
         )}
       </div>
+      {command && <CommandBottomBar />}
     </div>
   );
 }

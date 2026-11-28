@@ -1,3 +1,5 @@
+import { skillDisplayName } from '@shared/engineering';
+import { copyText } from '../../lib/clipboard';
 import { useState } from 'react';
 import { Brain, Check, CheckCircle2, Circle, CircleDashed, Clock, Copy, ExternalLink, FileText, Globe, Loader2, RotateCcw, ShieldAlert, ShieldCheck, Terminal, Wand2, Wrench, XCircle } from 'lucide-react';
 import type { AgentPhase, Approval, MemoryRef, Message, PlanStep, Task, ToolActivity, WebSource } from '@shared/types';
@@ -266,7 +268,7 @@ export function MessageView({ message, onRetry, isLast }: { message: Message; on
               {message.skills.map((s) => (
                 <span key={s.id} className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[0.72em] font-medium text-accent">
                   <Wand2 className="size-3" />
-                  {s.name}
+                  {skillDisplayName(s.id, s.name, assistantName())}
                 </span>
               ))}
             </div>
@@ -289,9 +291,12 @@ export function MessageView({ message, onRetry, isLast }: { message: Message; on
             <IconButton
               label="Copy response"
               onClick={() => {
-                void navigator.clipboard.writeText(message.text);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
+                copyText(message.text)
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  })
+                  .catch(() => undefined);
               }}
             >
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

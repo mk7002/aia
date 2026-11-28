@@ -22,6 +22,8 @@ export interface ShellDeps {
   selectArchive(): Promise<string | null>;
   openPath(p: string): Promise<void>;
   openExternal(url: string): Promise<void>;
+  /** Put text on the system clipboard (write only; FRIDAY never reads it from the renderer). */
+  writeClipboard?(text: string): void;
   setDataDir(p: string): Promise<void>;
   /** Restart FRIDAY (used after changing the data folder). */
   relaunch(): void;
@@ -78,6 +80,7 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'app:selectDirectory': z.object({ title: text(200).optional(), path: anyPath.optional() }).strict(),
   'app:selectFiles': none,
   'app:openExternal': z.object({ url: z.string().url().max(4096) }).strict(),
+  'app:copy': z.object({ text: z.string().max(2_000_000) }).strict(),
   'app:diagnostics': none,
   'usage:summary': none,
   'system:vitals': none,
@@ -168,6 +171,11 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
     })
     .strict(),
   'daily:answer': z.object({ id, text: z.string().max(1000) }).strict(),
+  'engineering:list': none,
+  'engineering:get': z.object({ id }).strict(),
+  'engineering:rollback': z.object({ id }).strict(),
+  'engineering:resume': z.object({ id }).strict(),
+  'engineering:stop': z.object({ id }).strict(),
   'shortcuts:automations': z.object({ paused: z.boolean().optional() }).strict().optional().or(none),
   'shortcuts:createFolder': z.object({ folder: z.string().max(300) }).strict(),
   'shortcuts:renameFolder': z.object({ from: z.string().max(300), to: z.string().max(300) }).strict(),
@@ -309,6 +317,10 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
       const files = await shell.selectFiles();
       for (const f of files) approvedFiles.add(f);
       return files;
+    },
+    'app:copy': ({ text }) => {
+      if (!shell.writeClipboard) throw new FridayError('internal', 'The clipboard is not available here.');
+      shell.writeClipboard(text);
     },
     'app:openExternal': async ({ url }) => {
       if (!/^https?:\/\//i.test(url)) throw new FridayError('validation', 'Only http(s) links can be opened.');
@@ -514,6 +526,18 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'daily:generate': ({ kind }) => app.daily.generate(kind),
     'daily:settings': (patch) => app.daily.updateSettings(patch),
     'daily:answer': ({ id: rid, text: t }) => app.daily.answer(rid, t),
+    'engineering:list': () => app.engineering.list(),
+    'engineering:get': ({ id: sid }) => app.engineering.detail(sid),
+    'engineering:rollback': ({ id: sid }) => app.engineering.rollback(sid),
+    'engineering:resume': ({ id: sid }) => {
+      const s = app.engineering.get(sid);
+      if (s.status === 'active') throw new FridayError('conflict', 'This session is still running.');
+      const conversationId =
+        s.conversationId && app.conversations.find(s.conversationId) ? s.conversationId : app.conversations.create(`Resume: ${s.title}`.slice(0, 120), s.projectId).id;
+      const { runId } = app.engine.send({ conversationId, text: `/friday-mode ${app.engineering.resumeBrief(sid)}`, engineeringSessionId: sid });
+      return { conversationId, runId };
+    },
+    'engineering:stop': ({ id: sid }) => void app.engine.stopTask(app.engineering.get(sid).taskId),
     'shortcuts:automations': (req) => {
       const paused = (req as { paused?: boolean } | undefined)?.paused;
       if (typeof paused === 'boolean') app.triggers.setPaused(paused);

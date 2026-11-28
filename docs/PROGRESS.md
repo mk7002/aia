@@ -126,3 +126,19 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
 - Opening a conversation scrolls to the latest message and stays pinned while it renders, until you scroll up.
 - Unsent chat text is saved per conversation (`lib/drafts.ts`, local storage) and restored when you come back, even after a restart. Sending clears it.
 - Tests: `tests/folderPaste.test.ts`, `tests/ui/folderDraft.test.tsx`; checked in the real app with a 40-message conversation.
+
+## Phase 18 — Engineering Mode
+
+- Skills: `friday-principles` (auto-loaded) plus `friday-mode`, `-architect`, `-investigate`, `-swarm`, `-review`, `-verify`, `-refactor`, `-security`, `-blast-radius`, `-why`, `-reflect`, `-parity`, each with purpose, inputs, workflow, output and verification. A leading `/skill-id` in any message attaches the skill (`parseSkillCommands`).
+- Sessions (migration v10 `engineering_sessions`, `engineering_tasks`; `EngineeringService`):
+  - workflow, 12-stage pipeline (`engineering_stage` tool), agents, findings;
+  - interrupted detection, resume brief;
+  - originals saved before the first change of each file, and rollback;
+  - verification derived from recorded commands;
+  - an engineering section in the execution report.
+- Agents: `delegate_agents` with role tool allow-lists, developer file ownership, `planBatch` (parallel only when safe), findings parsing.
+  - Runs on the Claude API, or one Claude Code process per agent with its own MCP bridge.
+- Tools: `platform_inventory`, `save_skill` (approval with content/diff preview; elevated skills disabled until reviewed).
+- UI: Engineering screen (sidebar and palette), live `engineering_updated` events.
+- Tests: `tests/engineering.test.ts` (18), `tests/ui/engineering.test.tsx` (4), an Engineering agents test in `tests/claudeCode.test.ts`, and updated skills counts.
+- Real app: a `/friday-review` ran on real Claude Code (recorded workflow and stage; reported "not verified" instead of inventing results).

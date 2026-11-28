@@ -1,3 +1,4 @@
+import { copyText } from '../lib/clipboard';
 import { memo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -15,7 +16,11 @@ function textOf(node: ReactNode): string {
 function CodeBlock({ children, language }: { children: ReactNode; language: string | null }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    await navigator.clipboard.writeText(textOf(children).replace(/\n$/, ''));
+    try {
+      await copyText(textOf(children).replace(/\n$/, ''));
+    } catch {
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };

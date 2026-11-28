@@ -667,6 +667,32 @@ function AppearanceSection({ settings, save }: SectionProps) {
           </Select>
         </Field>
       </div>
+      <div className="mt-4">
+        <div className="mb-1.5 text-[0.84em] font-medium text-fg">Style</div>
+        <div className="flex gap-2" role="radiogroup" aria-label="Style">
+          {(
+            [
+              ['command', 'Command Center', 'Navy HUD with glowing panels and the command dashboard (dark theme)'],
+              ['classic', 'Classic', 'The original, quieter look'],
+            ] as const
+          ).map(([id, title, body]) => (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={a.style === id}
+              key={id}
+              onClick={() => void save({ appearance: { style: id } })}
+              className={cx('flex-1 rounded-xl border p-3 text-left', a.style === id ? 'border-accent soft-accent' : 'border-line hover:border-line-strong')}
+            >
+              <span className="block text-[0.92em] font-medium text-fg">{title}</span>
+              <span className="text-[0.8em] text-muted">{body}</span>
+            </button>
+          ))}
+        </div>
+        {a.style === 'command' && a.theme === 'light' && (
+          <p className="mt-1.5 text-[0.8em] text-faint">Command Center is a dark look — switch Theme to Dark to see it.</p>
+        )}
+      </div>
       <AccentPicker settings={settings} save={save} />
       <div className="mt-4">
         <Toggle label="Collapse sidebar" checked={a.sidebarCollapsed} onChange={(v) => void save({ appearance: { sidebarCollapsed: v } })} />

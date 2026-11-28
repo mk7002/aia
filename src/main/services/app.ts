@@ -20,6 +20,7 @@ import { ToolRegistry } from '../tools/registry';
 import { FILE_TOOLS } from '../tools/fileTools';
 import { DEV_TOOLS } from '../tools/devTools';
 import { AGENT_TOOLS } from '../tools/agentTools';
+import { ENGINEERING_TOOLS } from '../tools/engineeringTools';
 import type { ToolServices } from '../tools/types';
 import { ProjectService } from '../projects/projectService';
 import { ToolchainService } from '../projects/toolchains';
@@ -39,6 +40,7 @@ import { generateBriefing } from '../jarvis/briefing';
 import { ImportService } from '../importers/importService';
 import type { Briefing } from '@shared/types';
 import { CommandRules } from '../security/commandRules';
+import { EngineeringService } from '../engineering/engineeringService';
 import { ApprovalService } from '../agent/approvals';
 import { ContextBuilder } from '../agent/contextBuilder';
 import { AgentEngine } from '../agent/engine';
@@ -113,6 +115,7 @@ export class FridayApp {
   backups!: BackupService;
   approvals!: ApprovalService;
   commandRules!: CommandRules;
+  engineering!: EngineeringService;
   registry!: ToolRegistry;
   context!: ContextBuilder;
   engine!: AgentEngine;
@@ -219,6 +222,7 @@ export class FridayApp {
     });
     this.backups = new BackupService({ paths: this.paths, appVersion: this.opts.appVersion, db: () => this.db });
     this.approvals = new ApprovalService(this.tasks, this.logger, this.emit);
+    this.engineering = new EngineeringService(this.db, this.tasks, this.paths, this.pathGuard, this.logger, this.emit);
     this.claudeCode = new ClaudeCodeProvider({ binaryOverride: this.opts.claudeCodeBinary, model: () => this.settings.get().ai.claudeCodeModel });
     this.anthropic = this.opts.providerFactory
       ? this.opts.providerFactory(this)
@@ -231,7 +235,7 @@ export class FridayApp {
           baseURL: this.opts.providerBaseURL,
         });
     this.registry = new ToolRegistry();
-    for (const t of [...FILE_TOOLS, ...DEV_TOOLS, ...AGENT_TOOLS]) this.registry.register(t);
+    for (const t of [...FILE_TOOLS, ...DEV_TOOLS, ...AGENT_TOOLS, ...ENGINEERING_TOOLS]) this.registry.register(t);
     this.context = new ContextBuilder({
       memory: this.memory,
       projects: this.projects,
@@ -379,6 +383,8 @@ export class FridayApp {
       renameConversation: (id: string, title: string) => renameConversation(this, id, title),
       daily: () => this.daily,
       commandRules: this.commandRules,
+      engineering: () => this.engineering,
+      assistantName: () => this.chip.name,
     };
   }
 

@@ -193,6 +193,11 @@ export class SkillService {
       .map((x) => x.s);
   }
 
+  /** Enabled skill ids (synchronous: used to recognise /skill-id commands as a message is sent). */
+  enabledIds(): Map<string, string> {
+    return new Map((this.db.prepare('SELECT id, name FROM skills WHERE enabled = 1').all() as Row[]).map((r) => [String(r.id), String(r.name)]));
+  }
+
   async get(id: string): Promise<SkillDetail> {
     const row = this.db.prepare('SELECT * FROM skills WHERE id = ?').get(id) as Row | undefined;
     if (!row) throw new FridayError('not_found', `Skill ${id} not found`);
@@ -216,6 +221,27 @@ export class SkillService {
       .run(skillId, name, file, hash, hash, nowIso());
     this.logger.info('system', 'skill.saved', `Saved skill ${skillId}`);
     return this.get(skillId);
+  }
+
+  /**
+   * Save a skill proposed by FRIDAY (after the user approved the save). Like a skill dropped into the
+   * folder, one that requests elevated permissions stays disabled until the user reviews it.
+   */
+  async saveProposed(id: string, content: string): Promise<SkillSummary> {
+    const parsed = parseSkill(content);
+    if (!asText(parsed.meta.name) || !asText(parsed.meta.description)) throw new FridayError('validation', 'The skill needs frontmatter with at least name: and description:');
+    if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id)) throw new FridayError('validation', 'Skill ids use lowercase letters, digits and hyphens');
+    const file = path.join(this.skillsDir, id, 'SKILL.md');
+    await atomicWrite(file, content);
+    const hash = sha256(content);
+    const review = await this.needsReview(id, parsed);
+    this.db
+      .prepare(`INSERT INTO skills (id, name, path, enabled, built_in, content_hash, approved_hash, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, content_hash = excluded.content_hash, approved_hash = excluded.approved_hash, updated_at = excluded.updated_at`)
+      .run(id, asText(parsed.meta.name), file, review ? 0 : 1, hash, review ? null : hash, nowIso());
+    this.logger.info('system', review ? 'skill.review_required' : 'skill.saved', review ? `Saved skill "${id}"; it needs review in Skills before it can run` : `Saved skill ${id}`);
+    const { body: _b, ...summary } = await this.toSummary(this.db.prepare('SELECT * FROM skills WHERE id = ?').get(id) as Row);
+    return summary;
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<SkillSummary> {

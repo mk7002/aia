@@ -112,3 +112,24 @@ The message box has a **Skills** button (🪄), or type **/** in an empty box.
 - The sent message shows which skills were used, and **Retry** reuses them.
 - Skills that are turned off or awaiting review are listed but can't be picked, and the main process rejects them too.
 - With nothing picked, FRIDAY still suggests matching skills automatically.
+
+## Command Center style
+
+Settings → Appearance → **Style**: *Command Center* (default with the dark theme) or *Classic*.
+
+Command Center re-skins every screen (deep navy, glowing cyan hairlines, HUD headings) and turns the Dashboard into a command center. Every panel shows real data, nothing is decorative filler:
+
+| Panel | Source |
+|---|---|
+| Top bar | System status (from the briefing), live clock, search (⌘K), approvals bell, operator name (“How should I address you?”) |
+| AI core overview | Claude connection, memories stored, voice on/off, running agents, armed automations, system load |
+| AI core | The orb (live state); click to start a chat |
+| Live intelligence feed | The briefing items, tagged ALERT / WARN / INFO / OK |
+| Active agents | The chat agent, Claude Code sessions, automations, daily reports, routines, memory |
+| Mission timeline | Today’s standup/wrap-up, routines and timed shortcuts, with Done / Due / in Xh Ym |
+| System monitor | CPU, RAM, disk |
+| Memory insights | Memories, conversations, tasks done (the constellation is decoration) |
+| LLM status | The provider in use, model, tokens today, plan limit left |
+| Bottom bar | Host, uptime, network, battery · **Talk to …** opens Quick Ask · **Executive briefing** reads the briefing aloud |
+
+Weather and location are not shown: FRIDAY has no source for them and does not make them up.

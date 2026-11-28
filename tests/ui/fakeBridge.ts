@@ -69,6 +69,8 @@ export function createBridge(opts: { configured?: boolean; conversations?: Conve
     calls: [],
     handlers: {
       'app:info': () => info,
+      'app:copy': () => undefined,
+      'engineering:list': () => [],
       'settings:get': () => settings,
       'settings:update': (patch) => {
         const p = patch as Partial<Record<keyof Settings, object>>;

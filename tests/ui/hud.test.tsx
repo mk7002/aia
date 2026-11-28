@@ -17,16 +17,15 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-async function renderApp(opts: { boot?: boolean } = {}) {
+async function renderApp(opts: { boot?: boolean; style?: 'command' | 'classic' } = {}) {
   bridge = createBridge();
-  if (!opts.boot) {
-    const base = bridge.handlers['settings:get']!;
-    bridge.handlers['settings:get'] = () => {
-      const s = base(undefined) as { experience: { bootSequence: boolean } };
-      s.experience.bootSequence = false;
-      return s;
-    };
-  }
+  const base = bridge.handlers['settings:get']!;
+  bridge.handlers['settings:get'] = () => {
+    const s = base(undefined) as { experience: { bootSequence: boolean }; appearance: { style: string } };
+    if (!opts.boot) s.experience.bootSequence = false;
+    if (opts.style) s.appearance.style = opts.style;
+    return s;
+  };
   bridge.install();
   render(<App />);
   await screen.findByTestId('friday-status');
@@ -105,14 +104,57 @@ describe('arc reactor core', () => {
 });
 
 describe('dashboard hero', () => {
-  it('shows the greeting, briefing and live vitals', async () => {
-    await renderApp();
+  it('shows the greeting, briefing and live vitals (Classic style)', async () => {
+    await renderApp({ style: 'classic' });
     act(() => useApp.getState().navigate({ name: 'dashboard' }));
     expect(await screen.findByTestId('greeting')).toHaveTextContent('Good evening, boss.');
     expect(await screen.findByText('Automatic backups are off')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('img', { name: 'CPU 37%' })).toBeInTheDocument());
     expect(screen.getByRole('img', { name: 'Memory 50%' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Battery 81%' })).toBeInTheDocument();
+    expect(screen.queryByTestId('command-center')).toBeNull();
+  });
+});
+
+describe('Command Center dashboard', () => {
+  it('shows the core, live feed, agents, system monitor and LLM status from real data', async () => {
+    await renderApp();
+    act(() => useApp.getState().navigate({ name: 'dashboard' }));
+    const cc = await screen.findByTestId('command-center');
+    expect(document.documentElement.dataset.style).toBe('command');
+    expect(within(cc).getByTestId('core-name')).toHaveTextContent('FRIDAY');
+    expect(screen.getByTestId('system-status')).toHaveTextContent(/Optimal/i);
+    expect(screen.getByTestId('cc-clock')).toHaveTextContent(/\d\d:\d\d:\d\d/);
+    // Feed comes from the briefing.
+    expect(await within(screen.getByTestId('intel-feed')).findByText('Automatic backups are off')).toBeInTheDocument();
+    // Overview rows reflect settings and counts.
+    expect(screen.getByTestId('core-Memory')).toHaveTextContent('7 stored');
+    expect(screen.getByTestId('core-Voice')).toHaveTextContent('Off');
+    // Vitals feed the gauges.
+    await waitFor(() => expect(within(screen.getByTestId('system-monitor')).getByRole('img', { name: 'CPU 37%' })).toBeInTheDocument());
+    expect(within(screen.getByTestId('system-monitor')).getByRole('img', { name: 'RAM 50%' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('system-monitor')).getByRole('img', { name: 'Disk 60%' })).toBeInTheDocument();
+    // Six agent cards, all on standby with nothing running.
+    expect(within(screen.getByTestId('agents')).getAllByTestId('agent-card')).toHaveLength(6);
+    expect(within(screen.getByTestId('agents')).getByRole('button', { name: /Daily reports: Standup 09:00/ })).toBeInTheDocument();
+    expect(within(screen.getByTestId('llm-status')).getByText('Claude API')).toBeInTheDocument();
+
+    // Quick commands and the bottom bar do real things.
+    await userEvent.click(within(screen.getByTestId('command-bottombar')).getByTestId('talk-button'));
+    await waitFor(() => expect(calls('window:quickAsk').at(-1)!.req).toEqual({ show: true }));
+    await userEvent.click(screen.getByTestId('exec-briefing'));
+    await waitFor(() => expect(calls('voice:speak')).toHaveLength(1));
+    expect((calls('voice:speak')[0]!.req as { text: string }).text).toContain('Automatic backups are off');
+    await userEvent.click(within(screen.getByTestId('quick-commands')).getByRole('button', { name: 'Open daily standup' }));
+    await waitFor(() => expect(useApp.getState().route.name).toBe('daily'));
+  });
+
+  it('switches back to the Classic style from Settings', async () => {
+    await renderApp();
+    act(() => useApp.getState().navigate({ name: 'settings', section: 'appearance' }));
+    await userEvent.click(await screen.findByRole('radio', { name: /Classic/ }));
+    await waitFor(() => expect(calls('settings:update').at(-1)!.req).toEqual({ appearance: { style: 'classic' } }));
+    await waitFor(() => expect(document.documentElement.dataset.style).toBe('classic'));
   });
 });
 

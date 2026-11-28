@@ -31,8 +31,8 @@ describe('navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Gradle issue' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
     await userEvent.click(within(nav).getByRole('button', { name: 'Dashboard' }));
-    expect(await screen.findByText('Memories')).toBeInTheDocument();
-    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(await screen.findByTestId('command-center')).toBeInTheDocument();
+    expect(screen.getByTestId('core-Memory')).toHaveTextContent('7 stored');
     await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
     expect(await screen.findByText('Anthropic API credentials')).toBeInTheDocument();
     await userEvent.click(within(nav).getByRole('button', { name: 'Tasks' }));

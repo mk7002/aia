@@ -220,6 +220,7 @@ export const writeFile = defineTool({
     const c = await guard(ctx, i.path);
     await fs.mkdir(path.dirname(c.resolved), { recursive: true });
     const existed = c.exists;
+    await ctx.services.engineering?.().beforeFileChange(ctx.taskId, c.resolved);
     await atomicWrite(c.resolved, i.content);
     ctx.services.tasks.recordFileChange(ctx.taskId, c.resolved, existed ? 'modified' : 'created', existed ? 'overwritten' : null);
     ctx.services.logger.info('file', existed ? 'file.overwritten' : 'file.created', `${existed ? 'Overwrote' : 'Created'} ${c.resolved}`, { bytes: Buffer.byteLength(i.content) }, ctx.taskId);
@@ -253,6 +254,7 @@ export const editFile = defineTool({
     const before = await readText(c.resolved);
     const after = applyEdits(before, i.edits);
     const { diff, stats } = unifiedDiff(before, after, rel(ctx, c.resolved), rel(ctx, c.resolved));
+    await ctx.services.engineering?.().beforeFileChange(ctx.taskId, c.resolved);
     await atomicWrite(c.resolved, after);
     ctx.services.tasks.recordFileChange(ctx.taskId, c.resolved, 'modified', `+${stats.added} -${stats.removed}`);
     ctx.services.logger.info('file', 'file.edited', `Edited ${c.resolved} (+${stats.added} -${stats.removed})`, null, ctx.taskId);
@@ -290,6 +292,8 @@ export const movePath = defineTool({
     const a = await guard(ctx, i.from);
     const b = await guard(ctx, i.to);
     await fs.mkdir(path.dirname(b.resolved), { recursive: true });
+    await ctx.services.engineering?.().beforeFileChange(ctx.taskId, a.resolved);
+    await ctx.services.engineering?.().beforeFileChange(ctx.taskId, b.resolved);
     await fs.rename(a.resolved, b.resolved);
     ctx.services.tasks.recordFileChange(ctx.taskId, b.resolved, 'moved', `from ${a.resolved}`);
     ctx.services.logger.info('file', 'file.moved', `Moved ${a.resolved} → ${b.resolved}`, null, ctx.taskId);
@@ -316,6 +320,7 @@ export const deletePath = defineTool({
     const trash = path.join(ctx.services.paths.exports, 'trash', new Date().toISOString().replace(/[:.]/g, '-'));
     await fs.mkdir(trash, { recursive: true });
     const dest = path.join(trash, path.basename(c.resolved));
+    await ctx.services.engineering?.().beforeFileChange(ctx.taskId, c.resolved);
     try {
       await fs.rename(c.resolved, dest);
     } catch (err) {
