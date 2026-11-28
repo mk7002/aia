@@ -13,6 +13,7 @@ export type Route =
   | { name: 'challenges'; challengeId?: string }
   | { name: 'daily'; reportId?: string }
   | { name: 'engineering'; sessionId?: string }
+  | { name: 'knowledge'; entityId?: string }
   | { name: 'projects'; projectId?: string }
   | { name: 'tasks'; taskId?: string }
   | { name: 'memory' }

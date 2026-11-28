@@ -719,6 +719,7 @@ export class AgentEngine {
       });
       this.d.services.skills.recordTaskOutcome(taskId, status === 'completed');
       this.d.services.engineering?.().taskFinished(taskId, status);
+      this.d.services.knowledge?.()?.taskFinished(taskId);
       logger.info(
         'task',
         `task.${status}`,

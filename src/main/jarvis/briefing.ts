@@ -112,6 +112,13 @@ export async function generateBriefing(app: FridayApp, now = new Date()): Promis
     );
   }
 
+  // Knowledge graph: recurring problems, conflicting/outdated/undocumented decisions, related unfinished work.
+  try {
+    items.push(...(app.knowledge?.insights(now) ?? []));
+  } catch {
+    /* the graph is optional; the briefing must still render */
+  }
+
   // Token usage has its own dashboard card, so it isn't repeated in the briefing.
 
   const alerts = items.filter((i) => i.tone === 'alert').length;

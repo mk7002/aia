@@ -4,6 +4,7 @@ import type { ChatModels } from './models';
 import type { DailyKind, DailyReport, DailySchedule, DailySettings } from './daily';
 import type { Shortcut, ShortcutDraft, ShortcutRun } from './shortcuts';
 import type { EngineeringDetail, EngineeringSession, RollbackResult } from './engineering';
+import type { ConsolidationReport, EntityDetail, EntityType, IndexReport, KgEntity, KnowledgeAnswer, KnowledgeCategory, KnowledgeQuery, KnowledgeStats, ReviewFlag, TimelineBucket } from './knowledge';
 import type { Challenge, ChallengeDraft } from './challenges';
 import type {
   SyncStatus,
@@ -150,6 +151,21 @@ export interface IpcContract {
   'daily:settings': { req: { standup?: Partial<DailySchedule>; wrapup?: Partial<DailySchedule> }; res: DailySettings };
   'daily:answer': { req: { id: string; text: string }; res: DailyReport };
   'engineering:list': { req: void; res: EngineeringSession[] };
+  'knowledge:stats': { req: void; res: KnowledgeStats };
+  'knowledge:query': { req: KnowledgeQuery; res: KnowledgeAnswer };
+  'knowledge:list': { req: { types?: EntityType[]; categories?: KnowledgeCategory[]; projectId?: string | null; since?: string; until?: string; flagged?: ReviewFlag; includeArchived?: boolean; limit?: number; offset?: number }; res: { items: KgEntity[]; total: number } };
+  'knowledge:entity': { req: { id: string; limit?: number }; res: EntityDetail };
+  'knowledge:timeline': { req: { projectId?: string | null; types?: EntityType[]; since?: string; until?: string; granularity?: 'day' | 'month' }; res: TimelineBucket[] };
+  'knowledge:update': { req: { id: string; name?: string; summary?: string; category?: KnowledgeCategory | null; confidence?: number }; res: KgEntity };
+  /** Soft delete: kept in history and restorable. */
+  'knowledge:delete': { req: { id: string }; res: KgEntity };
+  'knowledge:restore': { req: { versionId: string }; res: KgEntity };
+  'knowledge:dismiss': { req: { id: string; flag: ReviewFlag }; res: KgEntity };
+  /** Save a record to MEMORY.md through the normal memory flow. */
+  'knowledge:promote': { req: { id: string }; res: { memoryId: string; status: string } };
+  'knowledge:rebuild': { req: void; res: IndexReport };
+  'knowledge:consolidate': { req: void; res: ConsolidationReport };
+  'knowledge:extract': { req: { taskId?: string; conversationId?: string; force?: boolean }; res: { recorded: number; merged: number; skipped: boolean } };
   'engineering:get': { req: { id: string }; res: EngineeringDetail };
   /** Restore the originals of every file the session changed (the UI confirms first). */
   'engineering:rollback': { req: { id: string }; res: RollbackResult };
@@ -220,7 +236,7 @@ export const IPC_CHANNELS = [
   'memory:readFile', 'memory:writeFile', 'memory:consolidate', 'memory:reindex', 'memory:approve',
   'import:selectSource', 'import:preview', 'import:run', 'import:status', 'import:distill', 'import:cancel', 'sync:status', 'sync:run', 'claude:activity', 'claude:checkLimits',
   'challenges:list', 'challenges:save', 'challenges:delete', 'challenges:archive', 'challenges:duplicate', 'challenges:checkIn', 'challenges:addValue', 'challenges:plan', 'challenges:coach',
-  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
+  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'knowledge:stats', 'knowledge:query', 'knowledge:list', 'knowledge:entity', 'knowledge:timeline', 'knowledge:update', 'knowledge:delete', 'knowledge:restore', 'knowledge:dismiss', 'knowledge:promote', 'knowledge:rebuild', 'knowledge:consolidate', 'knowledge:extract', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
   'backup:create', 'backup:validate', 'backup:restore', 'backup:selectArchive', 'backup:autoStatus', 'backup:runAuto',
   'projects:list', 'projects:get', 'projects:add', 'projects:update', 'projects:remove', 'projects:reindex',
   'skills:list', 'skills:get', 'skills:save', 'skills:setEnabled',

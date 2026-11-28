@@ -394,7 +394,9 @@ function linkRoute(item: BriefingItem): Route | null {
           ? { name: 'chat', conversationId: item.link.id ?? null }
           : r === 'challenges'
             ? { name: 'challenges' }
-            : { name: r };
+            : r === 'knowledge'
+              ? { name: 'knowledge', entityId: item.link.id }
+              : { name: r };
 }
 
 function AgentCard({

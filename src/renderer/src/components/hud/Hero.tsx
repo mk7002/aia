@@ -48,7 +48,7 @@ export function Hero() {
     if (!item.link) return;
     const r = item.link.route;
     const route: Route =
-      r === 'tasks' ? { name: 'tasks', taskId: item.link.id } : r === 'projects' ? { name: 'projects', projectId: item.link.id } : r === 'settings' ? { name: 'settings', section: 'ai' } : r === 'chat' ? { name: 'chat', conversationId: item.link.id ?? null } : { name: r };
+      r === 'tasks' ? { name: 'tasks', taskId: item.link.id } : r === 'projects' ? { name: 'projects', projectId: item.link.id } : r === 'settings' ? { name: 'settings', section: 'ai' } : r === 'chat' ? { name: 'chat', conversationId: item.link.id ?? null } : r === 'knowledge' ? { name: 'knowledge', entityId: item.link.id } : { name: r };
     navigate(route);
   };
 

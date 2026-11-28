@@ -29,6 +29,8 @@ export interface ToolServices {
   daily?: () => import('../daily/dailyService').DailyService;
   /** The loaded chip's name (FRIDAY, JARVIS, …). */
   assistantName?: () => string;
+  /** Knowledge graph (created after the engine, so resolved lazily). */
+  knowledge?: () => import('../knowledge/knowledgeService').KnowledgeService;
   /** Engineering Mode sessions (checkpoints, snapshots, agents). */
   engineering?: () => import('../engineering/engineeringService').EngineeringService;
   /** "Always allow" command rules. */

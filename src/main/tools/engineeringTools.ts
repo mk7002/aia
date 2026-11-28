@@ -8,6 +8,7 @@ import { agentPrompt, ownsPath, parseFindings, planBatch, ROLE_TOOLS, type SubAg
 import { PRINCIPLES_SKILL_ID } from '../skills/engineeringSkills';
 import { platformInventory } from '../engineering/platforms';
 import { unifiedDiff } from '../core/diff';
+import { knowledgeBlock } from '../knowledge/retrieval';
 import { defineTool } from './types';
 
 const engineering = (ctx: { services: { engineering?: () => import('../engineering/engineeringService').EngineeringService } }) => {
@@ -91,6 +92,15 @@ export const delegateAgents = defineTool({
       specs.push({ role: a.role, brief: a.brief, files });
     }
     const plan = planBatch(specs);
+    // Relevant, project-scoped knowledge (previous decisions, similar bugs and fixes, related files)
+    // goes to every agent once, within a small budget.
+    let sharedContext = i.context;
+    const kg = ctx.services.knowledge?.();
+    if (kg && ctx.services.settings().knowledge.enabled && ctx.services.settings().knowledge.engineeringContext) {
+      const answer = await kg.query({ text: `${i.context ?? ''} ${i.agents.map((a) => a.brief).join(' ')}`.slice(0, 2000), projectId: ctx.projectId ?? undefined, limit: 6 }).catch(() => null);
+      const block = answer ? knowledgeBlock(answer, 3000) : '';
+      if (block) sharedContext = `${sharedContext ? `${sharedContext}\n\n` : ''}Relevant knowledge from the knowledge graph (unverified unless marked derived):\n${block}`;
+    }
     const principles = await ctx.services.skills
       .get(PRINCIPLES_SKILL_ID)
       .then((p) => (p.enabled ? p.body : ''))
@@ -121,7 +131,7 @@ export const delegateAgents = defineTool({
       const idx = specs.indexOf(spec);
       update(idx, { status: 'running', startedAt: nowIso() });
       ctx.progress?.(`${spec.role} agent working`);
-      const { system, prompt } = agentPrompt(spec, { principles, sharedContext: i.context, cwd: ctx.cwd });
+      const { system, prompt } = agentPrompt(spec, { principles, sharedContext, cwd: ctx.cwd });
       try {
         const r = await ctx.agents!.run(
           {

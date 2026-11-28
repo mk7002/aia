@@ -403,6 +403,74 @@ CREATE TABLE engineering_tasks (
 );
 `,
   },
+  {
+    version: 11,
+    name: 'knowledge_graph',
+    sql: `
+-- Knowledge graph built from FRIDAY's own records (projects, files, git, tasks, conversations,
+-- skills, memories) plus extracted knowledge records. Existing memory tables are untouched.
+CREATE TABLE kg_entities (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  project_id TEXT,
+  category TEXT,
+  props TEXT NOT NULL DEFAULT '{}',
+  sources TEXT NOT NULL DEFAULT '[]',
+  confidence REAL NOT NULL,
+  provenance TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  flags TEXT NOT NULL DEFAULT '[]',
+  observed_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (type, key)
+);
+CREATE INDEX idx_kg_entities_project ON kg_entities(project_id, type, status);
+CREATE INDEX idx_kg_entities_observed ON kg_entities(observed_at DESC);
+CREATE INDEX idx_kg_entities_category ON kg_entities(category, status);
+
+CREATE VIRTUAL TABLE kg_fts USING fts5(name, summary, content='kg_entities', content_rowid='rowid', tokenize='porter unicode61');
+CREATE TRIGGER kg_ai AFTER INSERT ON kg_entities BEGIN
+  INSERT INTO kg_fts(rowid, name, summary) VALUES (new.rowid, new.name, new.summary);
+END;
+CREATE TRIGGER kg_ad AFTER DELETE ON kg_entities BEGIN
+  INSERT INTO kg_fts(kg_fts, rowid, name, summary) VALUES ('delete', old.rowid, old.name, old.summary);
+END;
+CREATE TRIGGER kg_au AFTER UPDATE OF name, summary ON kg_entities BEGIN
+  INSERT INTO kg_fts(kg_fts, rowid, name, summary) VALUES ('delete', old.rowid, old.name, old.summary);
+  INSERT INTO kg_fts(rowid, name, summary) VALUES (new.rowid, new.name, new.summary);
+END;
+
+CREATE TABLE kg_edges (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  from_id TEXT NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE,
+  to_id TEXT NOT NULL REFERENCES kg_entities(id) ON DELETE CASCADE,
+  project_id TEXT,
+  confidence REAL NOT NULL,
+  provenance TEXT NOT NULL,
+  sources TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  UNIQUE (type, from_id, to_id)
+);
+CREATE INDEX idx_kg_edges_from ON kg_edges(from_id);
+CREATE INDEX idx_kg_edges_to ON kg_edges(to_id);
+
+-- Every edit, merge or delete keeps the previous state (restorable).
+CREATE TABLE kg_versions (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL,
+  snapshot TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_kg_versions_entity ON kg_versions(entity_id, created_at DESC);
+`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

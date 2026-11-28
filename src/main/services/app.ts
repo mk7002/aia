@@ -21,6 +21,7 @@ import { FILE_TOOLS } from '../tools/fileTools';
 import { DEV_TOOLS } from '../tools/devTools';
 import { AGENT_TOOLS } from '../tools/agentTools';
 import { ENGINEERING_TOOLS } from '../tools/engineeringTools';
+import { KNOWLEDGE_TOOLS } from '../tools/knowledgeTools';
 import type { ToolServices } from '../tools/types';
 import { ProjectService } from '../projects/projectService';
 import { ToolchainService } from '../projects/toolchains';
@@ -41,6 +42,7 @@ import { ImportService } from '../importers/importService';
 import type { Briefing } from '@shared/types';
 import { CommandRules } from '../security/commandRules';
 import { EngineeringService } from '../engineering/engineeringService';
+import { KnowledgeService } from '../knowledge/knowledgeService';
 import { ApprovalService } from '../agent/approvals';
 import { ContextBuilder } from '../agent/contextBuilder';
 import { AgentEngine } from '../agent/engine';
@@ -99,6 +101,7 @@ export class FridayApp {
   challenges!: ChallengeService;
   triggers!: TriggerService;
   daily!: DailyService;
+  knowledge!: KnowledgeService;
   /** Identity of the loaded memory chip (this data folder). */
   chip!: ChipManifest;
   db!: Db;
@@ -235,7 +238,7 @@ export class FridayApp {
           baseURL: this.opts.providerBaseURL,
         });
     this.registry = new ToolRegistry();
-    for (const t of [...FILE_TOOLS, ...DEV_TOOLS, ...AGENT_TOOLS, ...ENGINEERING_TOOLS]) this.registry.register(t);
+    for (const t of [...FILE_TOOLS, ...DEV_TOOLS, ...AGENT_TOOLS, ...ENGINEERING_TOOLS, ...KNOWLEDGE_TOOLS]) this.registry.register(t);
     this.context = new ContextBuilder({
       memory: this.memory,
       projects: this.projects,
@@ -244,6 +247,7 @@ export class FridayApp {
       workspaceDir: () => this.workspaceDir(),
       authorizedRoots: () => this.pathGuard.getRoots(),
       chipName: () => this.chip.name,
+      knowledge: () => this.knowledge,
     });
     this.scheduler?.stop();
     this.scheduler = new SchedulerService(this.db, {
@@ -295,6 +299,9 @@ export class FridayApp {
     this.daily?.stop();
     this.daily = new DailyService(this, this.opts.daily);
     if (this.opts.scheduler !== false) this.daily.start();
+    this.knowledge?.stop();
+    this.knowledge = new KnowledgeService(this);
+    if (this.opts.scheduler !== false) this.knowledge.start();
     this.challenges?.stop();
     this.challenges = new ChallengeService(this);
     if (this.opts.scheduler !== false) this.challenges.start();
@@ -384,6 +391,7 @@ export class FridayApp {
       daily: () => this.daily,
       commandRules: this.commandRules,
       engineering: () => this.engineering,
+      knowledge: () => this.knowledge,
       assistantName: () => this.chip.name,
     };
   }
@@ -652,6 +660,7 @@ export class FridayApp {
     this.challenges?.stop();
     this.triggers?.stop();
     this.daily?.stop();
+    this.knowledge?.stop();
     this.sync?.stop();
     this.scheduler?.stop();
     this.voice?.stop();

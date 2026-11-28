@@ -259,6 +259,18 @@ export interface Settings {
   backup: BackupSettings;
   experience: ExperienceSettings;
   sync: SyncSettings;
+  knowledge: KnowledgeSettings;
+}
+
+export interface KnowledgeSettings {
+  /** Build and use the knowledge graph. */
+  enabled: boolean;
+  /** Ask the model to extract knowledge from finished engineering/tool-heavy tasks (uses tokens). */
+  autoExtract: boolean;
+  /** Low-confidence, never-reused records older than this are archived (decisions never are). */
+  retentionDays: number;
+  /** Add relevant knowledge to Engineering Mode prompts and agents. */
+  engineeringContext: boolean;
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };
@@ -710,7 +722,7 @@ export interface BriefingItem {
   title: string;
   detail?: string;
   /** Where clicking the item should take the user. */
-  link?: { route: 'tasks' | 'projects' | 'memory' | 'usage' | 'routines' | 'settings' | 'chat' | 'challenges'; id?: string };
+  link?: { route: 'tasks' | 'projects' | 'memory' | 'usage' | 'routines' | 'settings' | 'chat' | 'challenges' | 'knowledge'; id?: string };
 }
 
 export interface Briefing {

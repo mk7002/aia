@@ -6,7 +6,7 @@ import type { AgentRole, EngineeringFinding, FindingSeverity } from '@shared/eng
 // Claude Code process) whose tool calls go through FRIDAY's registry, permissions and approvals,
 // restricted to the tools its role needs. Developers may only write the files assigned to them.
 
-const READ = ['inspect_project', 'list_files', 'read_file', 'search_files', 'file_info', 'compare_files', 'git_status', 'git_diff', 'git_log', 'git_branches', 'detect_toolchains', 'platform_inventory'];
+const READ = ['inspect_project', 'list_files', 'read_file', 'search_files', 'file_info', 'compare_files', 'git_status', 'git_diff', 'git_log', 'git_branches', 'detect_toolchains', 'platform_inventory', 'knowledge_query'];
 
 export const ROLE_TOOLS: Record<AgentRole, string[]> = {
   architect: [...READ, 'memory_search'],

@@ -25,6 +25,7 @@ import {
   Sparkles,
   Square,
   Wrench,
+  Network,
 } from 'lucide-react';
 import type { Conversation } from '@shared/types';
 import { ClaudePulse } from './ClaudeActivity';
@@ -60,6 +61,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: 'Intelligence',
     items: [
       { route: { name: 'memory' }, label: 'Memory', icon: Brain },
+      { route: { name: 'knowledge' }, label: 'Knowledge', icon: Network },
       { route: { name: 'chips' }, label: 'Memory chips', icon: Cpu },
       { route: { name: 'skills' }, label: 'Skills', icon: Sparkles },
     ],

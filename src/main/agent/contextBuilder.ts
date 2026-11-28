@@ -3,6 +3,7 @@ import type { MemoryService } from '../brain/memoryService';
 import type { ProjectService } from '../projects/projectService';
 import type { SkillService } from '../skills/skillService';
 import { truncate } from '../core/util';
+import { knowledgeBlock } from '../knowledge/retrieval';
 import { isEngineeringSkill, PRINCIPLES_SKILL_ID } from '../skills/engineeringSkills';
 import { personalizeEngineering, skillCommand } from '@shared/engineering';
 
@@ -26,6 +27,8 @@ export interface ContextDeps {
   authorizedRoots: () => string[];
   /** Name of the loaded memory chip (the assistant's identity). */
   chipName?: () => string;
+  /** Knowledge graph (Engineering Mode gets relevant, cited records). */
+  knowledge?: () => import('../knowledge/knowledgeService').KnowledgeService | undefined;
 }
 
 export class ContextBuilder {
@@ -55,6 +58,23 @@ export class ContextBuilder {
   }
 
   /** Engineering Mode: the principles (always) and how FRIDAY's engineering tools fit together. */
+  /**
+   * Engineering Mode: previous decisions, related files, similar bugs and fixes, and conventions
+   * from the knowledge graph — scoped to the project (never another project's records) and to a
+   * small budget so the prompt isn't flooded.
+   */
+  private async engineeringKnowledge(request: string, projectId: string | null): Promise<string | null> {
+    const k = this.d.knowledge?.();
+    if (!k || !this.d.settings().knowledge.enabled || !this.d.settings().knowledge.engineeringContext) return null;
+    try {
+      const answer = await k.query({ text: request, projectId, limit: 8 });
+      const block = knowledgeBlock(answer, 4500);
+      return block ? `Relevant knowledge from ${this.d.chipName?.() ?? 'FRIDAY'}'s knowledge graph (cite as [kg:id]; confidence and provenance shown — "inferred" and "extracted" are not verified facts):\n${block}` : null;
+    } catch {
+      return null;
+    }
+  }
+
   private async engineeringBlock(ids: string[]): Promise<string> {
     let principles = '';
     try {
@@ -122,7 +142,11 @@ export class ContextBuilder {
     const picked: string[] = [];
     const ids = (opts.skillIds ?? []).slice(0, 5);
     const engineering = ids.some(isEngineeringSkill);
-    if (engineering) parts.push(await this.engineeringBlock(ids));
+    if (engineering) {
+      parts.push(await this.engineeringBlock(ids));
+      const known = await this.engineeringKnowledge(request, projectId);
+      if (known) parts.push(known);
+    }
     for (const id of ids) {
       if (engineering && id === PRINCIPLES_SKILL_ID) continue;
       try {

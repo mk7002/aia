@@ -10,6 +10,7 @@ import { atomicWrite } from '../core/util';
 import { redact } from '../core/redact';
 import type { FridayApp } from '../services/app';
 import { isInside } from '../security/pathGuard';
+import { ENTITY_TYPES, KNOWLEDGE_CATEGORIES } from '@shared/knowledge';
 import type { ChipService } from '../chips/chipService';
 import { renameConversation, suggestTitle } from '../chat/conversationTitles';
 
@@ -172,6 +173,19 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
     .strict(),
   'daily:answer': z.object({ id, text: z.string().max(1000) }).strict(),
   'engineering:list': none,
+  'knowledge:stats': none,
+  'knowledge:query': z.object({ text: z.string().min(1).max(2000), projectId: id.nullable().optional(), types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), categories: z.array(z.enum(KNOWLEDGE_CATEGORIES)).max(8).optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), limit: z.number().int().min(1).max(50).optional(), expand: z.boolean().optional() }).strict(),
+  'knowledge:list': z.object({ types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), categories: z.array(z.enum(KNOWLEDGE_CATEGORIES)).max(8).optional(), projectId: id.nullable().optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), flagged: z.enum(['duplicate', 'conflict', 'outdated', 'undocumented']).optional(), includeArchived: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional(), offset: z.number().int().min(0).optional() }).strict(),
+  'knowledge:entity': z.object({ id, limit: z.number().int().min(1).max(300).optional() }).strict(),
+  'knowledge:timeline': z.object({ projectId: id.nullable().optional(), types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), granularity: z.enum(['day', 'month']).optional() }).strict(),
+  'knowledge:update': z.object({ id, name: z.string().min(1).max(300).optional(), summary: z.string().max(4000).optional(), category: z.enum(KNOWLEDGE_CATEGORIES).nullable().optional(), confidence: z.number().min(0).max(1).optional() }).strict(),
+  'knowledge:delete': z.object({ id }).strict(),
+  'knowledge:restore': z.object({ versionId: id }).strict(),
+  'knowledge:dismiss': z.object({ id, flag: z.enum(['duplicate', 'conflict', 'outdated', 'undocumented']) }).strict(),
+  'knowledge:promote': z.object({ id }).strict(),
+  'knowledge:rebuild': none,
+  'knowledge:consolidate': none,
+  'knowledge:extract': z.object({ taskId: id.optional(), conversationId: id.optional(), force: z.boolean().optional() }).strict(),
   'engineering:get': z.object({ id }).strict(),
   'engineering:rollback': z.object({ id }).strict(),
   'engineering:resume': z.object({ id }).strict(),
@@ -527,6 +541,19 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'daily:settings': (patch) => app.daily.updateSettings(patch),
     'daily:answer': ({ id: rid, text: t }) => app.daily.answer(rid, t),
     'engineering:list': () => app.engineering.list(),
+    'knowledge:stats': () => app.knowledge.stats(),
+    'knowledge:query': (q) => app.knowledge.query(q),
+    'knowledge:list': ({ includeArchived, ...f }) => app.knowledge.list({ ...f, includeGlobal: true, statuses: includeArchived ? ['active', 'archived'] : ['active'] }),
+    'knowledge:entity': ({ id: eid, limit }) => ({ entity: app.knowledge.get(eid), graph: app.knowledge.neighbors(eid, limit ?? 60), versions: app.knowledge.versions(eid) }),
+    'knowledge:timeline': (f) => app.knowledge.timeline({ ...f, includeGlobal: true }),
+    'knowledge:update': ({ id: eid, ...patch }) => app.knowledge.update(eid, patch),
+    'knowledge:delete': ({ id: eid }) => app.knowledge.delete(eid),
+    'knowledge:restore': ({ versionId }) => app.knowledge.restore(versionId),
+    'knowledge:dismiss': ({ id: eid, flag }) => app.knowledge.dismissFlag(eid, flag),
+    'knowledge:promote': ({ id: eid }) => app.knowledge.promote(eid),
+    'knowledge:rebuild': () => app.knowledge.index(),
+    'knowledge:consolidate': () => app.knowledge.consolidate(),
+    'knowledge:extract': (src) => app.knowledge.extract(src, { force: src.force }),
     'engineering:get': ({ id: sid }) => app.engineering.detail(sid),
     'engineering:rollback': ({ id: sid }) => app.engineering.rollback(sid),
     'engineering:resume': ({ id: sid }) => {

@@ -23,6 +23,9 @@ const SENSITIVE_FILE_RE = [
   [/^local\.properties$/i, 'local properties (may contain signing secrets)'],
 ] as const;
 
+/** Files that may hold secrets (.env, keys, credentials): never indexed or summarised. */
+export const isSensitiveName = (fileName: string): boolean => SENSITIVE_FILE_RE.some(([re]) => re.test(fileName));
+
 /** Directories FRIDAY must never touch, even if a parent directory is authorized. */
 const FORBIDDEN_DIRS = ['.ssh', '.gnupg', '.aws', '.kube', '.docker', 'Library/Keychains', 'Library/Cookies', '.config/gh', '.config/anthropic'].map((d) =>
   path.join(os.homedir(), d),

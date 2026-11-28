@@ -142,3 +142,31 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
 - UI: Engineering screen (sidebar and palette), live `engineering_updated` events.
 - Tests: `tests/engineering.test.ts` (18), `tests/ui/engineering.test.tsx` (4), an Engineering agents test in `tests/claudeCode.test.ts`, and updated skills counts.
 - Real app: a `/friday-review` ran on real Claude Code (recorded workflow and stage; reported "not verified" instead of inventing results).
+
+## Phase 19 — Knowledge graph and memory intelligence
+
+- Migration v11:
+  - `kg_entities` (+ `kg_fts`), `kg_edges` and `kg_versions`;
+  - `GraphStore` interface with a `SqliteGraphStore` implementation.
+- `GraphIndexer` (deterministic, no tokens), which indexes:
+  - projects, files, symbols and imports;
+  - git commits, plus bugs inferred from "fix:" commits;
+  - tasks and their file changes;
+  - conversations, skills, decisions from memory, and Engineering findings.
+  - Secret files are skipped and only authorized folders are indexed.
+- `KnowledgeService`:
+  - records with dedup (decisions never merged), and model extraction (off by default);
+  - user edit, delete and restore with versions; promote to MEMORY.md;
+  - consolidation: duplicates, conflicts, outdated, undocumented, linking, project history, retention;
+  - briefing insights.
+- `KnowledgeRetriever`:
+  - keyword, fuzzy and graph traversal; intents; time, project and source filters; optional AI query expansion;
+  - a `SemanticIndex` hook (no embeddings backend);
+  - citations.
+- Tools: `knowledge_query` (also available to agents) and `knowledge_record`.
+  - Engineering Mode and `delegate_agents` get project-scoped knowledge.
+- UI:
+  - Knowledge screen with Search, Graph (lazy force layout), Timeline, Records and Review;
+  - an entity panel with sources, relationships, confidence, history, edit, delete, restore, save to memory and extract;
+  - settings.
+- Tests: `tests/knowledge.test.ts` (14, including a benchmark) and `tests/ui/knowledge.test.tsx` (4). Checked in the real app with a real git repository.

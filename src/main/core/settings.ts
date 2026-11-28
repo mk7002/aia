@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
     claudeCode: { enabled: false, dir: '', intervalMinutes: 15, autoPropose: false },
     claudeAi: { enabled: false, watchDir: '' },
   },
+  knowledge: { enabled: true, autoExtract: false, retentionDays: 365, engineeringContext: true },
 };
 
 const permissionMode = z.enum(['allow', 'ask', 'deny']);
@@ -126,6 +127,12 @@ export const SettingsSchema = z.object({
   sync: z.object({
     claudeCode: z.object({ enabled: z.boolean(), dir: z.string().max(1024), intervalMinutes: z.number().int().min(1).max(1440), autoPropose: z.boolean() }),
     claudeAi: z.object({ enabled: z.boolean(), watchDir: z.string().max(1024) }),
+  }),
+  knowledge: z.object({
+    enabled: z.boolean(),
+    autoExtract: z.boolean(),
+    retentionDays: z.number().int().min(30).max(3650),
+    engineeringContext: z.boolean(),
   }),
 });
 

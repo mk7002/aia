@@ -1,3 +1,4 @@
+import { KnowledgeScreen } from './screens/KnowledgeScreen';
 import { EngineeringScreen } from './screens/EngineeringScreen';
 import { FolderPickerHost } from './components/FolderPicker';
 import { useEffect, useState } from 'react';
@@ -111,6 +112,7 @@ export function App() {
         {route.name === 'challenges' && <ChallengesScreen challengeId={route.challengeId} />}
         {route.name === 'daily' && <DailyScreen reportId={route.reportId} />}
         {route.name === 'engineering' && <EngineeringScreen sessionId={route.sessionId} />}
+        {route.name === 'knowledge' && <KnowledgeScreen entityId={route.entityId} />}
         {route.name === 'shortcuts' && <ShortcutsScreen shortcutId={route.shortcutId} autoRun={route.run} />}
         {route.name === 'routines' && <RoutinesScreen />}
         {route.name === 'projects' && <ProjectsScreen projectId={route.projectId} />}
