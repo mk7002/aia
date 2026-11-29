@@ -23,6 +23,7 @@ export async function createTestApp(
     desktop?: DesktopHooks;
     chipName?: string;
     scheduler?: boolean;
+    connectors?: import('../../src/main/connectors/connectorService').ConnectorDeps;
   } = {},
 ): Promise<TestApp> {
   const t = tempDir('friday-app-');
@@ -43,6 +44,8 @@ export async function createTestApp(
     notify: opts.notify,
     desktop: opts.desktop,
     scheduler: opts.scheduler ?? false,
+    // Never read the developer's real ~/.claude.json or run `claude mcp list` in tests.
+    connectors: opts.connectors ?? { claudeJson: path.join(t.dir, 'no-claude.json'), listClaudeAi: async () => [] },
   });
   return {
     app,

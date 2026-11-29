@@ -55,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
     claudeAi: { enabled: false, watchDir: '' },
   },
   knowledge: { enabled: true, autoExtract: false, retentionDays: 365, engineeringContext: true },
+  connectors: { enabled: [] },
 };
 
 const permissionMode = z.enum(['allow', 'ask', 'deny']);
@@ -134,6 +135,7 @@ export const SettingsSchema = z.object({
     retentionDays: z.number().int().min(30).max(3650),
     engineeringContext: z.boolean(),
   }),
+  connectors: z.object({ enabled: z.array(z.string().min(1).max(600)).max(50) }),
 });
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

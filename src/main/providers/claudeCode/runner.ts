@@ -20,6 +20,11 @@ export interface ClaudeCodeRunOptions {
   webResearch: boolean;
   /** Upper bound for a single MCP tool call (approvals can take a while). */
   toolTimeoutMs: number;
+  /**
+   * Let Claude Code load the user's claude.ai connectors (no --strict-mcp-config) and route every
+   * tool call it isn't pre-allowed to make through this FRIDAY bridge tool, which decides it.
+   */
+  permissionTool?: string;
   signal: AbortSignal;
 }
 
@@ -47,7 +52,7 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {});
 
 /** Build the argument list. Claude Code's built-in tools are disabled; only FRIDAY's MCP tools are available. */
-export function claudeCodeArgs(o: Pick<ClaudeCodeRunOptions, 'mcpConfig' | 'model' | 'effort' | 'maxTurns' | 'webResearch'> & { systemPromptFile: string }): string[] {
+export function claudeCodeArgs(o: Pick<ClaudeCodeRunOptions, 'mcpConfig' | 'model' | 'effort' | 'maxTurns' | 'webResearch' | 'permissionTool'> & { systemPromptFile: string }): string[] {
   const builtins = o.webResearch ? 'WebSearch,WebFetch' : '';
   const allowed = [`mcp__${BRIDGE_SERVER_NAME}__*`, ...(o.webResearch ? ['WebSearch', 'WebFetch'] : [])];
   const args = [
@@ -58,9 +63,11 @@ export function claudeCodeArgs(o: Pick<ClaudeCodeRunOptions, 'mcpConfig' | 'mode
     '--system-prompt-file', o.systemPromptFile,
     '--tools', builtins,
     '--mcp-config', o.mcpConfig,
-    '--strict-mcp-config',
+    // Without connectors only FRIDAY's bridge is loaded. With them, the other servers load too, but
+    // none of their tools is pre-allowed: each call asks FRIDAY's permission tool first.
+    ...(o.permissionTool ? [] : ['--strict-mcp-config']),
     '--allowedTools', allowed.join(','),
-    '--permission-prompts', 'none',
+    ...(o.permissionTool ? ['--permission-prompts', 'host', '--permission-prompt-tool', o.permissionTool] : ['--permission-prompts', 'none']),
     '--setting-sources', 'user',
     '--disable-slash-commands',
     '--no-session-persistence',

@@ -10,7 +10,9 @@ export type PermissionCategory =
   | 'memory.read'
   | 'memory.write'
   | 'memory.core'
-  | 'agent';
+  | 'agent'
+  /** Tools of an external service connected through MCP (Jira, …). */
+  | 'connector';
 
 export type Decision = { action: 'allow' | 'ask' | 'deny'; reason: string; mandatory: boolean };
 
@@ -34,6 +36,12 @@ export function decide(input: DecisionInput, settings: PermissionSettings): Deci
 
   // ---- Mandatory boundaries (not configurable)
   if (risk === 'prohibited') return { action: 'deny', reason: 'Prohibited operation', mandatory: true };
+  // Connectors (Jira, …): reading from one the user enabled is allowed and logged; any change in the
+  // external service always asks (mandatory, so it can never be "always allowed").
+  if (category === 'connector') {
+    if (risk === 'read') return { action: 'allow', reason: 'Read-only connector tool', mandatory: false };
+    return { action: 'ask', reason: risk === 'destructive' ? 'Deleting data in an external service always requires approval' : 'Changes in an external service always require approval', mandatory: true };
+  }
   if (risk === 'destructive') return { action: 'ask', reason: 'Destructive operation requires approval', mandatory: true };
   if (risk === 'external') return { action: 'ask', reason: 'Publishing or uploading requires approval', mandatory: true };
   if (category === 'memory.core') return { action: 'ask', reason: "Changes to FRIDAY's core instructions require approval", mandatory: true };
@@ -93,6 +101,7 @@ function label(category: PermissionCategory): string {
       'memory.write': 'memory updates',
       'memory.core': 'core instruction changes',
       agent: 'planning',
+      connector: 'connector actions',
     } as const
   )[category];
 }

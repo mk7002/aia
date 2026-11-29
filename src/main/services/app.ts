@@ -43,6 +43,7 @@ import type { Briefing } from '@shared/types';
 import { CommandRules } from '../security/commandRules';
 import { EngineeringService } from '../engineering/engineeringService';
 import { KnowledgeService } from '../knowledge/knowledgeService';
+import { ConnectorService } from '../connectors/connectorService';
 import { ApprovalService } from '../agent/approvals';
 import { ContextBuilder } from '../agent/contextBuilder';
 import { AgentEngine } from '../agent/engine';
@@ -77,6 +78,8 @@ export interface AppOptions {
   daily?: DailyDeps;
   /** Path to the `claude` executable (tests); normally auto-detected. */
   claudeCodeBinary?: string;
+  /** Where connectors are discovered from (tests). */
+  connectors?: import('../connectors/connectorService').ConnectorDeps;
   fileLogging?: boolean;
   versions?: { electron?: string; node?: string };
 }
@@ -102,6 +105,7 @@ export class FridayApp {
   triggers!: TriggerService;
   daily!: DailyService;
   knowledge!: KnowledgeService;
+  connectors!: ConnectorService;
   /** Identity of the loaded memory chip (this data folder). */
   chip!: ChipManifest;
   db!: Db;
@@ -302,6 +306,9 @@ export class FridayApp {
     this.knowledge?.stop();
     this.knowledge = new KnowledgeService(this);
     if (this.opts.scheduler !== false) this.knowledge.start();
+    await this.connectors?.stop();
+    this.connectors = new ConnectorService(this, this.opts.connectors);
+    if (this.opts.scheduler !== false) void this.connectors.start();
     this.challenges?.stop();
     this.challenges = new ChallengeService(this);
     if (this.opts.scheduler !== false) this.challenges.start();
@@ -372,6 +379,11 @@ export class FridayApp {
     this.anthropic = p;
   }
 
+  /** The `claude` executable, if installed. */
+  claudeCodeBinary(): Promise<string | null> {
+    return this.claudeCode.binary();
+  }
+
   toolServices(): ToolServices {
     return {
       paths: this.paths,
@@ -392,6 +404,7 @@ export class FridayApp {
       commandRules: this.commandRules,
       engineering: () => this.engineering,
       knowledge: () => this.knowledge,
+      connectors: () => this.connectors,
       assistantName: () => this.chip.name,
     };
   }
@@ -661,6 +674,7 @@ export class FridayApp {
     this.triggers?.stop();
     this.daily?.stop();
     this.knowledge?.stop();
+    await this.connectors?.stop();
     this.sync?.stop();
     this.scheduler?.stop();
     this.voice?.stop();

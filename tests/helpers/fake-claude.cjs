@@ -152,6 +152,21 @@ async function main() {
       result({});
       break;
     }
+    case 'connector': {
+      // Simulates Claude Code using a claude.ai connector: before each connector tool it asks the
+      // --permission-prompt-tool (FRIDAY's bridge) and reports the decision.
+      const client = await connect();
+      const permTool = flag('--permission-prompt-tool').replace('mcp__friday__', '');
+      const ask = async (tool_name, input) => JSON.parse((await call(client, permTool, { tool_name, input, tool_use_id: 'tu' })).text);
+      const read = await ask('mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql', { jql: 'project = PROJ' });
+      const write = await ask('mcp__claude_ai_Atlassian__addCommentToJiraIssue', { issueIdOrKey: 'PROJ-1', commentBody: 'Fixed in abc123' });
+      const other = await ask('mcp__claude_ai_Gmail__send_email', { to: 'x@y.z' });
+      const builtin = await ask('Bash', { command: 'rm -rf /' });
+      say(`read=${read.behavior} write=${write.behavior} other=${other.behavior} builtin=${builtin.behavior}`);
+      await client.close();
+      result({});
+      break;
+    }
     case 'auth':
       out({ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key · Please run /login', ...session });
       break;

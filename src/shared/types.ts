@@ -260,6 +260,12 @@ export interface Settings {
   experience: ExperienceSettings;
   sync: SyncSettings;
   knowledge: KnowledgeSettings;
+  connectors: ConnectorSettings;
+}
+
+export interface ConnectorSettings {
+  /** Connector ids the user turned on (see ConnectorServer.id). */
+  enabled: string[];
 }
 
 export interface KnowledgeSettings {

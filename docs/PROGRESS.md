@@ -170,3 +170,15 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
   - an entity panel with sources, relationships, confidence, history, edit, delete, restore, save to memory and extract;
   - settings.
 - Tests: `tests/knowledge.test.ts` (14, including a benchmark) and `tests/ui/knowledge.test.tsx` (4). Checked in the real app with a real git repository.
+
+## Phase 20 — Connectors (MCP)
+
+- `ConnectorService`:
+  - discovers servers from `~/.claude.json` (user and per-folder), project `.mcp.json` files and `claude mcp list` (claude.ai connectors);
+  - connects local stdio/HTTP/SSE servers as an MCP client and registers their tools (`mcp_<server>__<tool>`) under the new `connector` permission category: reads allowed, writes mandatory approval, deletes marked destructive.
+- Claude Code: when a claude.ai connector is enabled, the strict MCP config is dropped and permission prompts go to FRIDAY's `connector_permission` bridge tool (allow reads, approve writes, deny everything else; each call logged).
+- Engineering agents get read-only connector tools. Settings → Connectors UI.
+- Tests:
+  - `tests/connectors.test.ts` (7), using a real stdio MCP server stand-in;
+  - a Claude Code end-to-end test of the permission flow;
+  - `tests/ui/connectors.test.tsx`.

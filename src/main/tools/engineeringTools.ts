@@ -138,7 +138,8 @@ export const delegateAgents = defineTool({
             role: spec.role,
             system,
             prompt,
-            allowedTools: ROLE_TOOLS[spec.role],
+            // Every role may read from enabled connectors (e.g. the Jira ticket); none may write to them.
+            allowedTools: [...ROLE_TOOLS[spec.role], ...(ctx.services.connectors?.().readOnlyToolNames() ?? [])],
             canWrite: spec.role === 'developer' ? async (p) => ownsPath(spec.files, await canonical(p)) : async () => false,
             onToolCall: () => update(idx, { toolCalls: records[idx]!.toolCalls + 1 }),
           },

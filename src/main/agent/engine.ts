@@ -16,7 +16,7 @@ import type {
 import { modelForProvider } from '@shared/models';
 import { CancelledError, FridayError, isCancelled, toFridayError } from '../core/errors';
 import type { Logger } from '../core/logger';
-import { redact } from '../core/redact';
+import { redact, redactValue } from '../core/redact';
 import { estimateTokens, newId, truncate } from '../core/util';
 import type { ConversationRepo, TaskRepo, UsageRepo } from '../db/repos';
 import type { AIProvider, ChatTurn, ContentPart, GenerateResult } from '../providers/types';
@@ -527,6 +527,7 @@ export class AgentEngine {
             if (taskId) tasks.update(taskId, { iterations });
           },
           taskId: () => taskId,
+          ensureTask,
         });
       } else {
         const provider = this.d.provider();
@@ -793,6 +794,7 @@ export class AgentEngine {
     onUsage: (u: { inputTokens: number; outputTokens: number }) => void;
     onTurns: (n: number) => void;
     taskId: () => string | null;
+    ensureTask: () => string;
   }): Promise<void> {
     const cc = this.d.claudeCode;
     const settings = this.d.services.settings();
@@ -805,9 +807,13 @@ export class AgentEngine {
           'Install Claude Code, run `claude` once in Terminal to sign in with your Claude account, then try again — or switch to an API key in Settings → AI.',
       });
     }
+    // claude.ai connectors the user enabled: Claude Code loads them, and asks FRIDAY before each call.
+    const connectors = this.d.services.connectors?.();
+    const withConnectors = !!connectors?.enabledClaudeAi().length;
     const bridge = await startToolBridge({
-      tools: o.toolSpecs,
-      callTool: (name, input, sig) => o.executeTool(name, input, sig),
+      tools: withConnectors ? [...o.toolSpecs, PERMISSION_TOOL_SPEC] : o.toolSpecs,
+      callTool: (name, input, sig) =>
+        withConnectors && name === PERMISSION_TOOL_SPEC.name ? this.connectorPermission(o.run, o.ensureTask, input, sig) : o.executeTool(name, input, sig),
     });
     let turns = 1;
     let bridgeStatus: string | null = null;
@@ -827,6 +833,7 @@ export class AgentEngine {
           webResearch: settings.ai.webResearch,
           toolTimeoutMs: settings.agent.taskTimeoutMs,
           signal: o.run.controller.signal,
+          permissionTool: withConnectors ? `mcp__${BRIDGE_SERVER_NAME}__${PERMISSION_TOOL_SPEC.name}` : undefined,
         },
         {
           onInit: ({ model, mcpStatus }) => {
@@ -902,6 +909,53 @@ export class AgentEngine {
     }
   }
 
+  /**
+   * Claude Code's permission prompt for a tool it may not run on its own (a claude.ai connector's
+   * tool). Enabled connectors' reads are allowed; anything that changes data needs the user's
+   * approval; everything else is denied. Every decision is recorded in the task and activity log.
+   */
+  private async connectorPermission(run: Run, ensureTask: () => string, raw: unknown, signal: AbortSignal): Promise<{ content: string; isError: boolean }> {
+    const req = (raw ?? {}) as { tool_name?: string; input?: Record<string, unknown> };
+    const toolName = String(req.tool_name ?? '');
+    const input = req.input ?? {};
+    const reply = (allow: boolean, message: string) => ({
+      content: JSON.stringify(allow ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message }),
+      isError: false,
+    });
+    if (toolName.startsWith(`mcp__${BRIDGE_SERVER_NAME}__`)) return reply(true, '');
+    const connectors = this.d.services.connectors?.();
+    const d = connectors?.claudeCodeConnectorDecision(toolName) ?? { action: 'deny' as const, server: null, access: 'write' as const, reason: 'Connectors are not available.', remote: toolName };
+    const { tasks, logger } = this.d;
+    if (d.action === 'deny') {
+      logger.warn('permission', 'connector.denied', `Denied ${toolName}: ${d.reason}`, null, null);
+      return reply(false, `${d.reason} Do not try to work around this.`);
+    }
+    const taskId = ensureTask();
+    const summary = `${d.server!.name}: ${d.remote}${Object.keys(input).length ? ` ${truncate(JSON.stringify(redactValue(input)), 200)}` : ''}`;
+    const risk = d.access === 'read' ? 'read' : d.access === 'destructive' ? 'destructive' : 'external';
+    const exec = tasks.startTool({ taskId, conversationId: run.conversationId, tool: toolName, input: redactValue(input), risk, status: d.action === 'ask' ? 'awaiting_approval' : 'running' });
+    const activity = { id: exec.id, tool: toolName, summary, status: exec.status, risk, startedAt: exec.createdAt } as ToolActivity;
+    this.d.emit({ type: 'tool_started', runId: run.id, conversationId: run.conversationId, activity });
+    let allowed = d.action === 'allow';
+    if (d.action === 'ask') {
+      this.phase(run, 'waiting_approval', summary);
+      try {
+        allowed = await this.d.approvals.request(
+          run.id,
+          { taskId, conversationId: run.conversationId, tool: toolName, summary, reason: `${d.reason} (${d.server!.name} connector via Claude Code)`, risk, input: { ...(redactValue(input) as object), preview: truncate(JSON.stringify(redactValue(input), null, 2), 6000) } },
+          signal,
+        );
+      } catch {
+        allowed = false;
+      }
+    }
+    const status = allowed ? 'succeeded' : 'denied';
+    tasks.finishTool(exec.id, { status, output: allowed ? 'Allowed. Claude Code ran this connector tool; its result went straight back to Claude (not seen by FRIDAY).' : null, error: allowed ? null : 'Denied by the user' });
+    this.d.emit({ type: 'tool_finished', runId: run.id, conversationId: run.conversationId, activity: { ...activity, status, finishedAt: new Date().toISOString() } });
+    logger.info('tool', allowed ? 'connector.allowed' : 'connector.denied', `${allowed ? 'Allowed' : 'Denied'} ${summary}`, { access: d.access }, taskId);
+    return reply(allowed, allowed ? '' : 'The user denied this action. Do not retry it or work around it.');
+  }
+
   /** A factual report assembled from recorded tool executions — not from model claims. */
   executionReport(taskId: string, summary: string): string {
     const { tasks } = this.d;
@@ -961,6 +1015,13 @@ function dedupeSources(s: WebSource[]): WebSource[] {
   const seen = new Set<string>();
   return s.filter((x) => (seen.has(x.url) ? false : (seen.add(x.url), true)));
 }
+
+/** FRIDAY's answer to Claude Code permission prompts (claude.ai connectors). */
+const PERMISSION_TOOL_SPEC: ToolSpec = {
+  name: 'connector_permission',
+  description: 'Internal: FRIDAY decides whether Claude Code may run a connector tool. Not for direct use.',
+  inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name'] },
+};
 
 const CLAUDE_CODE_TOOL_NOTE = `# Tool access in this session
 You are running inside Claude Code as FRIDAY's reasoning engine. Your only tools are FRIDAY's tools, served by the MCP server "${BRIDGE_SERVER_NAME}" and named mcp__${BRIDGE_SERVER_NAME}__<tool> (for example mcp__${BRIDGE_SERVER_NAME}__read_file).

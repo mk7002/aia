@@ -37,6 +37,11 @@ export class ToolRegistry {
     this.tools.set(tool.name, tool);
   }
 
+  /** Remove a tool registered at runtime (a connector that was turned off or disconnected). */
+  unregister(name: string): void {
+    this.tools.delete(name);
+  }
+
   get(name: string): AnyTool | undefined {
     return this.tools.get(name);
   }
@@ -50,7 +55,7 @@ export class ToolRegistry {
     return this.list()
       .filter((t) => (filter ? filter(t) : true))
       .map((t) => {
-        const schema = z.toJSONSchema(t.input, { target: 'draft-7', io: 'input' }) as Record<string, unknown>;
+        const schema = t.inputJsonSchema ? { ...t.inputJsonSchema } : (z.toJSONSchema(t.input, { target: 'draft-7', io: 'input' }) as Record<string, unknown>);
         delete schema.$schema;
         return { name: t.name, description: t.description, inputSchema: schema };
       });

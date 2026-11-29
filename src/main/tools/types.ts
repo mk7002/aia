@@ -29,6 +29,8 @@ export interface ToolServices {
   daily?: () => import('../daily/dailyService').DailyService;
   /** The loaded chip's name (FRIDAY, JARVIS, …). */
   assistantName?: () => string;
+  /** MCP connectors (created after the engine, so resolved lazily). */
+  connectors?: () => import('../connectors/connectorService').ConnectorService;
   /** Knowledge graph (created after the engine, so resolved lazily). */
   knowledge?: () => import('../knowledge/knowledgeService').KnowledgeService;
   /** Engineering Mode sessions (checkpoints, snapshots, agents). */
@@ -113,6 +115,8 @@ export interface ToolDefinition<I = unknown, O = unknown> {
   execute(input: I, ctx: ToolContext): Promise<ToolOutput<O>>;
   /** What gets stored in logs/DB for the input (default: full input, redacted). */
   logInput?(input: I): unknown;
+  /** JSON schema shown to the model instead of one derived from `input` (tools discovered at runtime, e.g. connectors). */
+  inputJsonSchema?: Record<string, unknown>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

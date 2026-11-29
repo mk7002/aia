@@ -1,3 +1,4 @@
+import { ConnectorsSection } from '../components/ConnectorsSection';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ACCENT_PRESETS, ACCENT_SUGGESTIONS, accentPalette, normalizeHex } from '@shared/accent';
 import { applyAppearance } from '../lib/appearance';
@@ -15,6 +16,7 @@ const SECTIONS = [
   { id: 'memory', label: 'Memory' },
   { id: 'workspace', label: 'Workspace' },
   { id: 'permissions', label: 'Permissions' },
+  { id: 'connectors', label: 'Connectors' },
   { id: 'experience', label: 'Experience' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'application', label: 'Application' },
@@ -88,6 +90,7 @@ export function SettingsScreen({ section }: { section?: string }) {
             {active === 'memory' && <MemorySection settings={settings} save={save} />}
             {active === 'workspace' && <WorkspaceSection settings={settings} save={save} />}
             {active === 'permissions' && <PermissionsSection settings={settings} save={save} />}
+            {active === 'connectors' && <ConnectorsSection />}
             {active === 'experience' && <ExperienceSection settings={settings} save={save} />}
             {active === 'appearance' && <AppearanceSection settings={settings} save={save} />}
             {active === 'application' && <ApplicationSection />}

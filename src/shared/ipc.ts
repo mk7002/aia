@@ -3,6 +3,7 @@
 import type { ChatModels } from './models';
 import type { DailyKind, DailyReport, DailySchedule, DailySettings } from './daily';
 import type { Shortcut, ShortcutDraft, ShortcutRun } from './shortcuts';
+import type { ConnectorStatus } from './connectors';
 import type { EngineeringDetail, EngineeringSession, RollbackResult } from './engineering';
 import type { ConsolidationReport, EntityDetail, EntityType, IndexReport, KgEntity, KnowledgeAnswer, KnowledgeCategory, KnowledgeQuery, KnowledgeStats, ReviewFlag, TimelineBucket } from './knowledge';
 import type { Challenge, ChallengeDraft } from './challenges';
@@ -151,6 +152,9 @@ export interface IpcContract {
   'daily:settings': { req: { standup?: Partial<DailySchedule>; wrapup?: Partial<DailySchedule> }; res: DailySettings };
   'daily:answer': { req: { id: string; text: string }; res: DailyReport };
   'engineering:list': { req: void; res: EngineeringSession[] };
+  /** Connectors found in Claude Code's configuration and on claude.ai (refresh: look again). */
+  'connectors:list': { req: { refresh?: boolean }; res: ConnectorStatus[] };
+  'connectors:setEnabled': { req: { id: string; enabled: boolean }; res: ConnectorStatus[] };
   'knowledge:stats': { req: void; res: KnowledgeStats };
   'knowledge:query': { req: KnowledgeQuery; res: KnowledgeAnswer };
   'knowledge:list': { req: { types?: EntityType[]; categories?: KnowledgeCategory[]; projectId?: string | null; since?: string; until?: string; flagged?: ReviewFlag; includeArchived?: boolean; limit?: number; offset?: number }; res: { items: KgEntity[]; total: number } };
@@ -236,7 +240,7 @@ export const IPC_CHANNELS = [
   'memory:readFile', 'memory:writeFile', 'memory:consolidate', 'memory:reindex', 'memory:approve',
   'import:selectSource', 'import:preview', 'import:run', 'import:status', 'import:distill', 'import:cancel', 'sync:status', 'sync:run', 'claude:activity', 'claude:checkLimits',
   'challenges:list', 'challenges:save', 'challenges:delete', 'challenges:archive', 'challenges:duplicate', 'challenges:checkIn', 'challenges:addValue', 'challenges:plan', 'challenges:coach',
-  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'knowledge:stats', 'knowledge:query', 'knowledge:list', 'knowledge:entity', 'knowledge:timeline', 'knowledge:update', 'knowledge:delete', 'knowledge:restore', 'knowledge:dismiss', 'knowledge:promote', 'knowledge:rebuild', 'knowledge:consolidate', 'knowledge:extract', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
+  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'connectors:list', 'connectors:setEnabled', 'knowledge:stats', 'knowledge:query', 'knowledge:list', 'knowledge:entity', 'knowledge:timeline', 'knowledge:update', 'knowledge:delete', 'knowledge:restore', 'knowledge:dismiss', 'knowledge:promote', 'knowledge:rebuild', 'knowledge:consolidate', 'knowledge:extract', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
   'backup:create', 'backup:validate', 'backup:restore', 'backup:selectArchive', 'backup:autoStatus', 'backup:runAuto',
   'projects:list', 'projects:get', 'projects:add', 'projects:update', 'projects:remove', 'projects:reindex',
   'skills:list', 'skills:get', 'skills:save', 'skills:setEnabled',

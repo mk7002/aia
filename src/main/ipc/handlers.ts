@@ -173,6 +173,8 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
     .strict(),
   'daily:answer': z.object({ id, text: z.string().max(1000) }).strict(),
   'engineering:list': none,
+  'connectors:list': z.object({ refresh: z.boolean().optional() }).strict(),
+  'connectors:setEnabled': z.object({ id: z.string().min(1).max(600), enabled: z.boolean() }).strict(),
   'knowledge:stats': none,
   'knowledge:query': z.object({ text: z.string().min(1).max(2000), projectId: id.nullable().optional(), types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), categories: z.array(z.enum(KNOWLEDGE_CATEGORIES)).max(8).optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), limit: z.number().int().min(1).max(50).optional(), expand: z.boolean().optional() }).strict(),
   'knowledge:list': z.object({ types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), categories: z.array(z.enum(KNOWLEDGE_CATEGORIES)).max(8).optional(), projectId: id.nullable().optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), flagged: z.enum(['duplicate', 'conflict', 'outdated', 'undocumented']).optional(), includeArchived: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional(), offset: z.number().int().min(0).optional() }).strict(),
@@ -541,6 +543,11 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'daily:settings': (patch) => app.daily.updateSettings(patch),
     'daily:answer': ({ id: rid, text: t }) => app.daily.answer(rid, t),
     'engineering:list': () => app.engineering.list(),
+    'connectors:list': async ({ refresh }) => {
+      if (refresh || !app.connectors.status().length) await app.connectors.discover({ refreshClaudeAi: refresh });
+      return app.connectors.status();
+    },
+    'connectors:setEnabled': ({ id: cid, enabled }) => app.connectors.setEnabled(cid, enabled),
     'knowledge:stats': () => app.knowledge.stats(),
     'knowledge:query': (q) => app.knowledge.query(q),
     'knowledge:list': ({ includeArchived, ...f }) => app.knowledge.list({ ...f, includeGlobal: true, statuses: includeArchived ? ['active', 'archived'] : ['active'] }),

@@ -37,6 +37,7 @@ async function ccApp(): Promise<CcApp> {
     emit: (e) => events.push(e),
     claudeCodeBinary: FAKE,
     fileLogging: false,
+    connectors: { claudeJson: path.join(d.dir, 'no-claude.json'), listClaudeAi: async () => [] },
   });
   await app.settings.update({ ai: { provider: 'claude-code' } });
   return {
@@ -237,5 +238,51 @@ describe('Engineering Mode agents on Claude Code', () => {
       ['security', 'done', true],
     ]);
     expect(s.findings.map((f) => f.title).sort()).toEqual(['REVIEWER finding', 'SECURITY finding']);
+  }, 30_000);
+});
+
+describe('claude.ai connectors through Claude Code', () => {
+  it('Claude Code asks FRIDAY before every connector call: reads pass, writes need approval, the rest is denied', async () => {
+    const d = tempDir('friday-cc-conn-');
+    const events: AgentEvent[] = [];
+    const app = await FridayApp.create({
+      dataDir: path.join(d.dir, 'FRIDAY'),
+      appVersion: 'test',
+      credentials: new MemoryCredentialStore(),
+      emit: (e) => events.push(e),
+      claudeCodeBinary: FAKE,
+      fileLogging: false,
+      connectors: { claudeJson: path.join(d.dir, 'none.json'), listClaudeAi: async () => ['claude.ai Atlassian'] },
+    });
+    t = { app, events, cleanup: async () => (await app.close(), d.cleanup()) };
+    await app.settings.update({ ai: { provider: 'claude-code' } });
+
+    // Without an enabled connector Claude Code stays locked to FRIDAY's tools.
+    await (await run(app, 'MODE:chat hi')).done;
+    expect(lastInvocation(app).argv).toContain('--strict-mcp-config');
+
+    await app.connectors.discover();
+    await app.connectors.setEnabled('claude.ai:claude.ai Atlassian', true);
+    const r = await run(app, 'MODE:connector comment on PROJ-1');
+    const req = await waitFor(() => events.find((e): e is Extract<AgentEvent, { type: 'approval_requested' }> => e.type === 'approval_requested'));
+    expect(req.approval.summary).toContain('claude.ai Atlassian: addCommentToJiraIssue');
+    expect(req.approval.reason).toContain('Changes in an external service always require approval');
+    expect(req.approval.risk).toBe('external');
+    app.approvals.resolve(req.approval.id, true);
+    await r.done;
+
+    const argv = lastInvocation(app).argv as string[];
+    expect(argv).not.toContain('--strict-mcp-config');
+    expect(argv[argv.indexOf('--permission-prompt-tool') + 1]).toBe('mcp__friday__connector_permission');
+    expect(argv[argv.indexOf('--allowedTools') + 1]).toBe('mcp__friday__*');
+    const reply = app.conversations.messages(r.conversationId).at(-1)!.text;
+    expect(reply).toContain('read=allow write=allow other=deny builtin=deny');
+    // Both allowed connector calls are in the task's log; the read needed no approval.
+    const tools = app.db.prepare("SELECT tool, status FROM tool_executions WHERE tool LIKE 'mcp__claude_ai_%' ORDER BY rowid").all() as Array<{ tool: string; status: string }>;
+    expect(tools).toEqual([
+      { tool: 'mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql', status: 'succeeded' },
+      { tool: 'mcp__claude_ai_Atlassian__addCommentToJiraIssue', status: 'succeeded' },
+    ]);
+    expect(events.filter((e) => e.type === 'approval_requested')).toHaveLength(1);
   }, 30_000);
 });
