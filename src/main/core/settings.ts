@@ -46,7 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
     addressAs: '',
     animations: 'full',
     bootSequence: true,
-    voice: { enabled: false, voice: '', rate: 190 },
+    voice: { enabled: false, provider: 'system', voice: '', rate: 190, custom: { endpoint: '', format: 'openai', model: '', voiceId: '' } },
     quickAskShortcut: 'Alt+Space',
     notifications: true,
   },
@@ -56,6 +56,14 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   knowledge: { enabled: true, autoExtract: false, retentionDays: 365, engineeringContext: true },
   connectors: { enabled: [] },
+  workday: {
+    lookbackDays: 7,
+    syncMinutes: 15,
+    autoExtract: true,
+    googleClientId: '',
+    notify: { newTasks: true, deadlines: true, overdue: true, unanswered: true, changes: true, followups: true },
+    quietHours: { enabled: true, start: '21:00', end: '08:00' },
+  },
 };
 
 const permissionMode = z.enum(['allow', 'ask', 'deny']);
@@ -119,8 +127,15 @@ export const SettingsSchema = z.object({
     bootSequence: z.boolean(),
     voice: z.object({
       enabled: z.boolean(),
+      provider: z.enum(['system', 'custom']),
       voice: z.string().max(80).regex(/^[\p{L}\p{N} ()._-]*$/u, 'Invalid voice name'),
       rate: z.number().int().min(90).max(400),
+      custom: z.object({
+        endpoint: z.string().max(500).regex(/^$|^https:\/\//, 'The endpoint must be an https:// URL'),
+        format: z.enum(['openai', 'elevenlabs']),
+        model: z.string().max(100),
+        voiceId: z.string().max(120),
+      }),
     }),
     quickAskShortcut: z.string().max(40).regex(/^([A-Za-z0-9]+(\+[A-Za-z0-9]+)*)?$/, 'Invalid shortcut'),
     notifications: z.boolean(),
@@ -136,6 +151,14 @@ export const SettingsSchema = z.object({
     engineeringContext: z.boolean(),
   }),
   connectors: z.object({ enabled: z.array(z.string().min(1).max(600)).max(50) }),
+  workday: z.object({
+    lookbackDays: z.number().int().min(1).max(60),
+    syncMinutes: z.number().int().min(5).max(1440),
+    autoExtract: z.boolean(),
+    googleClientId: z.string().max(300).regex(/^$|^[\w.-]+\.apps\.googleusercontent\.com$/, 'That is not a Google OAuth client ID'),
+    notify: z.object({ newTasks: z.boolean(), deadlines: z.boolean(), overdue: z.boolean(), unanswered: z.boolean(), changes: z.boolean(), followups: z.boolean() }),
+    quietHours: z.object({ enabled: z.boolean(), start: z.string().regex(/^\d{2}:\d{2}$/), end: z.string().regex(/^\d{2}:\d{2}$/) }),
+  }),
 });
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

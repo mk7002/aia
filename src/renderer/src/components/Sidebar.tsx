@@ -26,6 +26,7 @@ import {
   Square,
   Wrench,
   Network,
+  Briefcase,
 } from 'lucide-react';
 import type { Conversation } from '@shared/types';
 import { ClaudePulse } from './ClaudeActivity';
@@ -43,6 +44,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { route: { name: 'dashboard' }, label: 'Dashboard', icon: LayoutDashboard },
       { route: { name: 'daily' }, label: 'Daily', icon: Sunrise },
+      { route: { name: 'workday' }, label: 'Workday', icon: Briefcase },
       { route: { name: 'usage' }, label: 'Usage', icon: BarChart3 },
     ],
   },

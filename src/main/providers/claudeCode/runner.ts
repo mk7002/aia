@@ -103,8 +103,15 @@ export function mapClaudeCodeError(text: string, lastRetryError: string | null):
   if (/model.*(not found|not available|invalid)|model_not_found/i.test(t)) {
     return new FridayError('config', 'The selected Claude Code model is not available to your account.', { details: text, suggestedAction: 'Choose “Account default” in Settings → AI.' });
   }
+  if (/requires usage credits|usage credits|insufficient.*credit/i.test(t)) {
+    const model = /^([\w.\- ]+?) requires usage credits/i.exec(t.trim())?.[1]?.trim();
+    return new FridayError('config', `${model ? `The “${model}” model` : 'The selected Claude Code model'} is out of usage credits on your Claude account.`, {
+      details: text,
+      suggestedAction: 'In Settings → AI, pick a model that has credit (e.g. Opus or Sonnet, or “Account default”) — or add credits at claude.ai → Settings → Usage.',
+    });
+  }
   if (/billing|credit balance/i.test(t)) {
-    return new FridayError('provider', 'Claude Code reported a billing problem with the signed-in account.', { details: text });
+    return new FridayError('provider', 'Claude Code reported a billing problem with the signed-in account.', { details: text, suggestedAction: 'Check the signed-in account at claude.ai → Settings → Billing, or switch the model in Settings → AI.' });
   }
   return new FridayError('provider', 'Claude Code failed to complete the request.', { details: text || lastRetryError || undefined, retryable: true });
 }

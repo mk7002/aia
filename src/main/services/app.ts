@@ -30,7 +30,8 @@ import { BackupService } from '../backup/backupService';
 import { copyDataDir, inspectDataFolder } from '../backup/dataFolder';
 import { ensureChipManifest, toIdentity, type ChipManifest } from '../chips/chip';
 import { VitalsService } from '../jarvis/vitals';
-import { VoiceService } from '../jarvis/voice';
+import { speechText, VoiceService } from '../jarvis/voice';
+import { synthesizeCustom } from '../jarvis/customTts';
 import { SchedulerService } from '../jarvis/scheduler';
 import { SyncService } from '../importers/syncService';
 import { ClaudeMonitor } from '../jarvis/claudeMonitor';
@@ -44,6 +45,7 @@ import { CommandRules } from '../security/commandRules';
 import { EngineeringService } from '../engineering/engineeringService';
 import { KnowledgeService } from '../knowledge/knowledgeService';
 import { ConnectorService } from '../connectors/connectorService';
+import { WorkdayService } from '../workday/workdayService';
 import { ApprovalService } from '../agent/approvals';
 import { ContextBuilder } from '../agent/contextBuilder';
 import { AgentEngine } from '../agent/engine';
@@ -78,6 +80,8 @@ export interface AppOptions {
   daily?: DailyDeps;
   /** Path to the `claude` executable (tests); normally auto-detected. */
   claudeCodeBinary?: string;
+  /** Workday Intelligence dependencies (tests inject fetch and the browser). */
+  workday?: import('../workday/workdayService').WorkdayDeps;
   /** Where connectors are discovered from (tests). */
   connectors?: import('../connectors/connectorService').ConnectorDeps;
   fileLogging?: boolean;
@@ -106,6 +110,7 @@ export class FridayApp {
   daily!: DailyService;
   knowledge!: KnowledgeService;
   connectors!: ConnectorService;
+  workday!: WorkdayService;
   /** Identity of the loaded memory chip (this data folder). */
   chip!: ChipManifest;
   db!: Db;
@@ -309,6 +314,9 @@ export class FridayApp {
     await this.connectors?.stop();
     this.connectors = new ConnectorService(this, this.opts.connectors);
     if (this.opts.scheduler !== false) void this.connectors.start();
+    this.workday?.stop();
+    this.workday = new WorkdayService(this, { openBrowser: this.opts.desktop ? (url) => this.opts.desktop!.openExternal(url) : undefined, ...this.opts.workday });
+    if (this.opts.scheduler !== false) this.workday.start();
     this.challenges?.stop();
     this.challenges = new ChallengeService(this);
     if (this.opts.scheduler !== false) this.challenges.start();
@@ -366,7 +374,42 @@ export class FridayApp {
   speak(text: string, force = false): boolean {
     const v = this.settings.get().experience.voice;
     if (!force && !v.enabled) return false;
+    if (v.provider === 'custom') {
+      void this.speakCustom(text);
+      return true;
+    }
     return this.voice.speak(text, { voice: v.voice || undefined, rate: v.rate });
+  }
+
+  private customTtsAbort: AbortController | null = null;
+
+  /** Synthesize with the user's own voice service and hand the audio to the renderer to play. */
+  private async speakCustom(text: string): Promise<void> {
+    const cfg = this.settings.get().experience.voice.custom;
+    const clean = speechText(text);
+    if (!clean) return;
+    this.customTtsAbort?.abort();
+    const ac = new AbortController();
+    this.customTtsAbort = ac;
+    this.voice.stop();
+    this.emit({ type: 'voice', speaking: true });
+    try {
+      const key = await this.opts.credentials.get('tts_api_key');
+      const r = await synthesizeCustom(this.opts.providerFetch ?? fetch, cfg, key, clean, ac.signal);
+      if (ac.signal.aborted) return;
+      this.emit({ type: 'speak_audio', audio: r.audio.toString('base64'), mime: r.mime });
+    } catch (err) {
+      this.emit({ type: 'voice', speaking: false });
+      if (!ac.signal.aborted) this.logger.warn('system', 'voice.custom_failed', `Custom voice failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** Stop any speech (system `say` and custom audio). */
+  stopSpeaking(): void {
+    this.customTtsAbort?.abort();
+    this.customTtsAbort = null;
+    this.voice.stop();
+    this.emit({ type: 'voice', speaking: false });
   }
 
   /** The provider selected in Settings → AI. */
@@ -377,6 +420,11 @@ export class FridayApp {
   /** Tests may replace the API provider directly. */
   set provider(p: AIProvider) {
     this.anthropic = p;
+  }
+
+  /** The encrypted credential store (tokens never leave the main process). */
+  get credentials(): CredentialStore {
+    return this.opts.credentials;
   }
 
   /** The `claude` executable, if installed. */
@@ -675,6 +723,7 @@ export class FridayApp {
     this.daily?.stop();
     this.knowledge?.stop();
     await this.connectors?.stop();
+    this.workday?.stop();
     this.sync?.stop();
     this.scheduler?.stop();
     this.voice?.stop();

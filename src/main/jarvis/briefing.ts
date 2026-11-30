@@ -112,6 +112,22 @@ export async function generateBriefing(app: FridayApp, now = new Date()): Promis
     );
   }
 
+  // Workday (Slack + Meet): what you owe people.
+  try {
+    const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    const open = app.workday?.listTasks({ status: ['new', 'in_progress', 'waiting', 'blocked'], review: ['proposed', 'confirmed'], limit: 500 }) ?? [];
+    const overdue = open.filter((t) => t.deadline && t.deadline < today);
+    const due = open.filter((t) => t.deadline === today);
+    const replies = open.filter((t) => t.kind === 'request');
+    const review = open.filter((t) => t.review === 'proposed');
+    if (overdue.length) items.push({ id: 'work-overdue', tone: 'alert', title: `${plural(overdue.length, 'work task')} overdue`, detail: overdue[0]!.title, link: { route: 'workday' } });
+    if (due.length) items.push({ id: 'work-due', tone: 'attention', title: `${plural(due.length, 'work task')} due today`, detail: due[0]!.title, link: { route: 'workday' } });
+    if (replies.length) items.push({ id: 'work-replies', tone: 'attention', title: `${plural(replies.length, 'message')} waiting for your reply`, detail: replies[0]!.title, link: { route: 'workday' } });
+    if (review.length) items.push({ id: 'work-review', tone: 'info', title: `${plural(review.length, 'task')} found in Slack/meetings to review`, link: { route: 'workday' } });
+  } catch {
+    /* Workday is optional */
+  }
+
   // Knowledge graph: recurring problems, conflicting/outdated/undocumented decisions, related unfinished work.
   try {
     items.push(...(app.knowledge?.insights(now) ?? []));

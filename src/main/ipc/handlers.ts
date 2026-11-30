@@ -11,6 +11,9 @@ import { redact } from '../core/redact';
 import type { FridayApp } from '../services/app';
 import { isInside } from '../security/pathGuard';
 import { ENTITY_TYPES, KNOWLEDGE_CATEGORIES } from '@shared/knowledge';
+import { SLACK_APP_MANIFEST } from '../workday/slack';
+
+const WORK_STATUSES = ['new', 'in_progress', 'waiting', 'blocked', 'completed', 'cancelled'] as const;
 import type { ChipService } from '../chips/chipService';
 import { renameConversation, suggestTitle } from '../chat/conversationTitles';
 
@@ -89,6 +92,8 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'voice:speak': z.object({ text: z.string().min(1).max(50_000) }).strict(),
   'voice:stop': none,
   'voice:voices': none,
+  'voice:status': none,
+  'voice:setKey': z.object({ key: z.string().max(400) }).strict(),
   'routines:list': none,
   'routines:create': z.object({ kind: z.enum(['reminder', 'prompt']), title: z.string().min(1).max(200), prompt: z.string().max(4000).optional(), at: z.string().min(10).max(40), repeat: z.enum(['none', 'hourly', 'daily', 'weekdays', 'weekly']) }).strict(),
   'routines:setEnabled': z.object({ id, enabled: z.boolean() }).strict(),
@@ -175,6 +180,25 @@ export const SCHEMAS: { [C in IpcChannel]: z.ZodType<unknown> } = {
   'engineering:list': none,
   'connectors:list': z.object({ refresh: z.boolean().optional() }).strict(),
   'connectors:setEnabled': z.object({ id: z.string().min(1).max(600), enabled: z.boolean() }).strict(),
+  'workday:status': none,
+  'workday:connectSlack': z.object({ token: z.string().min(10).max(300) }).strict(),
+  'workday:disconnectSlack': none,
+  'workday:setGoogleClient': z.object({ clientId: z.string().max(300), clientSecret: z.string().max(300) }).strict(),
+  'workday:connectGoogle': none,
+  'workday:disconnectGoogle': none,
+  'workday:sync': none,
+  'workday:briefing': z.object({ withSummary: z.boolean().optional() }).strict(),
+  'workday:endOfDay': z.object({ withSummary: z.boolean().optional() }).strict(),
+  'workday:tasks': z.object({ status: z.array(z.enum(WORK_STATUSES)).max(6).optional(), review: z.array(z.enum(['proposed', 'confirmed', 'dismissed'])).max(3).optional(), source: z.enum(['slack', 'meet']).optional(), person: z.string().max(100).optional(), priority: z.enum(['high', 'normal', 'low']).optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional() }).strict(),
+  'workday:updateTask': z.object({ id, review: z.enum(['proposed', 'confirmed', 'dismissed']).optional(), status: z.enum(WORK_STATUSES).optional(), title: z.string().min(1).max(200).optional(), description: z.string().max(2000).optional(), deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), priority: z.enum(['high', 'normal', 'low']).optional(), clearFlag: z.enum(['deadline_conflict', 'maybe_done', 'reassigned']).optional() }).strict(),
+  'workday:meetings': z.object({ since: z.string().max(40).optional(), until: z.string().max(40).optional() }).strict(),
+  'workday:messages': z.object({ since: z.string().max(40).optional(), onlyMine: z.boolean().optional() }).strict(),
+  'workday:items': z.object({ kinds: z.array(z.enum(['decision', 'blocker', 'dependency', 'question', 'discussion'])).max(5).optional(), since: z.string().max(40).optional() }).strict(),
+  'workday:search': z.object({ question: z.string().min(2).max(500), withAnswer: z.boolean().optional() }).strict(),
+  'workday:deleteData': none,
+  'workday:draftReply': z.object({ id }).strict(),
+  'workday:toChat': z.object({ id }).strict(),
+  'workday:slackManifest': none,
   'knowledge:stats': none,
   'knowledge:query': z.object({ text: z.string().min(1).max(2000), projectId: id.nullable().optional(), types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), categories: z.array(z.enum(KNOWLEDGE_CATEGORIES)).max(8).optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), limit: z.number().int().min(1).max(50).optional(), expand: z.boolean().optional() }).strict(),
   'knowledge:list': z.object({ types: z.array(z.enum(ENTITY_TYPES)).max(20).optional(), categories: z.array(z.enum(KNOWLEDGE_CATEGORIES)).max(8).optional(), projectId: id.nullable().optional(), since: z.string().max(40).optional(), until: z.string().max(40).optional(), flagged: z.enum(['duplicate', 'conflict', 'outdated', 'undocumented']).optional(), includeArchived: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional(), offset: z.number().int().min(0).optional() }).strict(),
@@ -351,8 +375,13 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
     'system:vitals': () => app.vitals.sample(),
     'briefing:get': () => app.briefing(),
     'voice:speak': ({ text }) => ({ spoken: app.speak(text, true) }),
-    'voice:stop': () => app.voice.stop(),
+    'voice:stop': () => app.stopSpeaking(),
     'voice:voices': () => app.voice.voices(),
+    'voice:status': async () => ({ hasKey: !!(await app.credentials.get('tts_api_key')), systemAvailable: app.voice.available }),
+    'voice:setKey': async ({ key }) => {
+      if (key.trim()) await app.credentials.set('tts_api_key', key.trim());
+      else await app.credentials.delete('tts_api_key');
+    },
     'routines:list': () => app.scheduler.list(),
     'routines:create': (input) => app.scheduler.create(input),
     'routines:setEnabled': ({ id: rid, enabled }) => app.scheduler.setEnabled(rid, enabled),
@@ -548,6 +577,36 @@ export function createHandlers(app: FridayApp, shell: ShellDeps, chips?: ChipSer
       return app.connectors.status();
     },
     'connectors:setEnabled': ({ id: cid, enabled }) => app.connectors.setEnabled(cid, enabled),
+    'workday:status': () => app.workday.status(),
+    'workday:connectSlack': ({ token }) => app.workday.connectSlack(token),
+    'workday:disconnectSlack': () => app.workday.disconnectSlack(),
+    'workday:setGoogleClient': ({ clientId, clientSecret }) => app.workday.setGoogleClient(clientId, clientSecret),
+    'workday:connectGoogle': () => app.workday.connectGoogle(),
+    'workday:disconnectGoogle': () => app.workday.disconnectGoogle(),
+    'workday:sync': async () => {
+      await app.workday.sync();
+      return app.workday.status();
+    },
+    'workday:briefing': ({ withSummary }) => app.workday.briefing({ withSummary }),
+    'workday:endOfDay': ({ withSummary }) => app.workday.endOfDay({ withSummary }),
+    'workday:tasks': (f) => app.workday.listTasks(f),
+    'workday:updateTask': ({ id: tid, ...patch }) => app.workday.updateTask(tid, patch),
+    'workday:meetings': ({ since, until }) => app.workday.listMeetings(since, until),
+    'workday:messages': (f) => app.workday.listMessages(f),
+    'workday:items': ({ kinds, since }) => app.workday.listItems(kinds, since),
+    'workday:search': ({ question, withAnswer }) => app.workday.search(question, { withAnswer }),
+    'workday:draftReply': ({ id: tid }) => app.workday.draftReply(tid),
+    'workday:toChat': ({ id: tid }) => {
+      const task = app.workday.getTask(tid);
+      const conv = app.conversations.create(`Work: ${task.title}`.slice(0, 120), null);
+      const { runId } = app.engine.send({ conversationId: conv.id, text: app.workday.chatPrompt(tid) });
+      return { conversationId: conv.id, runId };
+    },
+    'workday:deleteData': async () => {
+      await app.workday.deleteAllData();
+      return app.workday.status();
+    },
+    'workday:slackManifest': () => SLACK_APP_MANIFEST,
     'knowledge:stats': () => app.knowledge.stats(),
     'knowledge:query': (q) => app.knowledge.query(q),
     'knowledge:list': ({ includeArchived, ...f }) => app.knowledge.list({ ...f, includeGlobal: true, statuses: includeArchived ? ['active', 'archived'] : ['active'] }),

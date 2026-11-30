@@ -24,6 +24,7 @@ export async function createTestApp(
     chipName?: string;
     scheduler?: boolean;
     connectors?: import('../../src/main/connectors/connectorService').ConnectorDeps;
+    workday?: import('../../src/main/workday/workdayService').WorkdayDeps;
   } = {},
 ): Promise<TestApp> {
   const t = tempDir('friday-app-');
@@ -46,6 +47,8 @@ export async function createTestApp(
     scheduler: opts.scheduler ?? false,
     // Never read the developer's real ~/.claude.json or run `claude mcp list` in tests.
     connectors: opts.connectors ?? { claudeJson: path.join(t.dir, 'no-claude.json'), listClaudeAi: async () => [] },
+    // Never call real Slack/Google in tests.
+    workday: opts.workday ?? { fetch: (async () => new Response('{}', { status: 500 })) as typeof fetch },
   });
   return {
     app,

@@ -207,6 +207,11 @@ describe('helpers', () => {
 
   it('classifies unknown failures as retryable provider errors', () => {
     expect(mapClaudeCodeError('something odd', null)).toMatchObject({ category: 'provider', retryable: true });
+    const credits = mapClaudeCodeError('Fable 5.1 requires usage credits. Switch to another model, or manage usage credits at https://claude.ai/settings/usage to continue.', null);
+    expect(credits.category).toBe('config');
+    expect(credits.message).toContain('“Fable 5.1” model');
+    expect(credits.message).toContain('out of usage credits');
+    expect(credits.suggestedAction).toMatch(/Settings → AI/);
   });
 
   it('renders history as a bounded transcript', () => {

@@ -1,5 +1,5 @@
 import type { AgentEvent, AppInfo, Conversation, DashboardData, ProviderStatus, Settings, Task } from '../../src/shared/types';
-import { DEFAULT_SETTINGS } from '../../src/main/core/settings';
+import { DEFAULT_SETTINGS, deepMerge } from '../../src/main/core/settings';
 
 type Handler = (req: unknown) => unknown;
 
@@ -71,10 +71,10 @@ export function createBridge(opts: { configured?: boolean; conversations?: Conve
       'app:info': () => info,
       'app:copy': () => undefined,
       'engineering:list': () => [],
+      'workday:status': () => ({ slack: { connected: false, team: null, user: null, lastSyncAt: null, error: null, scopes: [] }, google: { connected: false, email: null, clientConfigured: false, lastSyncAt: null, error: null, scopes: [] }, syncing: false, pendingExtraction: 0 }),
       'settings:get': () => settings,
       'settings:update': (patch) => {
-        const p = patch as Partial<Record<keyof Settings, object>>;
-        settings = { ...settings, ...Object.fromEntries(Object.entries(p).map(([k, v]) => [k, { ...(settings as unknown as Record<string, object>)[k], ...v }])) } as Settings;
+        settings = deepMerge(settings, patch);
         return settings;
       },
       'provider:status': () => provider,
@@ -110,6 +110,8 @@ export function createBridge(opts: { configured?: boolean; conversations?: Conve
       },
       'voice:voices': () => [{ name: 'Samantha', locale: 'en_US' }],
       'voice:speak': () => ({ spoken: true }),
+      'voice:status': () => ({ hasKey: false, systemAvailable: true }),
+      'voice:setKey': () => undefined,
       'voice:stop': () => undefined,
       'window:quickAsk': () => undefined,
       'shortcuts:list': () => [],

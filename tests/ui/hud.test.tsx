@@ -182,4 +182,17 @@ describe('routines and experience settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Test voice' }));
     expect(calls('voice:speak')).toHaveLength(1);
   });
+
+  it('a custom voice service can be configured and its key saved', async () => {
+    await renderApp();
+    act(() => useApp.getState().navigate({ name: 'settings', section: 'experience' }));
+    await userEvent.click(await screen.findByRole('radio', { name: /Custom voice service/ }));
+    await waitFor(() => expect(calls('settings:update').at(-1)!.req).toEqual({ experience: { voice: { provider: 'custom' } } }));
+    const panel = await screen.findByTestId('custom-voice');
+    expect(panel).toHaveTextContent('text is sent to this service');
+    await userEvent.type(within(panel).getByLabelText('Voice service API key'), 'sk-eleven-123');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls('voice:setKey').at(-1)!.req).toEqual({ key: 'sk-eleven-123' }));
+    expect(document.body.textContent).not.toContain('sk-eleven-123'); // key is never shown back
+  });
 });

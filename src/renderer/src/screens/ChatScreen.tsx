@@ -19,6 +19,8 @@ import {
   Trash2,
   X,
   Zap,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { Project } from '@shared/types';
 import { useApp, useOrbState } from '../state/store';
@@ -239,6 +241,32 @@ function Composer({
   );
 }
 
+/** First-class voice control: toggle spoken replies, and stop/replay while speaking. */
+function VoiceToggle() {
+  const { settings, updateSettings, speaking } = useApp();
+  const v = settings?.experience.voice;
+  if (!v) return null;
+  const on = v.enabled;
+  return (
+    <IconButton
+      label={speaking ? 'Stop speaking' : on ? 'Turn off voice' : 'Speak replies aloud'}
+      onClick={() => {
+        if (speaking) return void call('voice:stop').catch(() => undefined);
+        void updateSettings({ experience: { voice: { enabled: !on } } });
+      }}
+      className={speaking ? 'text-accent' : on ? 'text-fg' : 'text-faint'}
+    >
+      {speaking ? (
+        <Volume2 className="size-4 animate-pulse" />
+      ) : on ? (
+        <Volume2 className="size-4" />
+      ) : (
+        <VolumeX className="size-4" />
+      )}
+    </IconButton>
+  );
+}
+
 export function ChatScreen({ conversationId }: { conversationId: string | null }) {
   const {
     conversations,
@@ -370,6 +398,7 @@ export function ChatScreen({ conversationId }: { conversationId: string | null }
           </h2>
         )}
         <div className="no-drag ml-auto flex items-center gap-1.5">
+          <VoiceToggle />
           {convUsage && convUsage.calls > 0 && (
             <button
               type="button"

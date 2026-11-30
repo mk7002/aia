@@ -182,3 +182,24 @@ Legend: ✅ implemented and covered by automated tests · 🟡 implemented, veri
   - `tests/connectors.test.ts` (7), using a real stdio MCP server stand-in;
   - a Claude Code end-to-end test of the permission flow;
   - `tests/ui/connectors.test.tsx`.
+
+## Phase 21 — Workday Intelligence (Slack + Google Meet)
+
+- Migration v12: `work_messages` (text encrypted), `work_meetings` (transcript encrypted), `work_tasks` (+ FTS) and `work_items`.
+- Connectors:
+  - Slack: user token from your own app (manifest provided), read-only scopes, incremental and paginated sync, permalinks;
+  - Google: Desktop OAuth with PKCE and a loopback redirect, Calendar and Meet transcripts.
+- Extraction with the selected model. Checks in code: verbatim evidence, the task must be yours, commitments must quote you, explicit versus inferred.
+- Tasks: deduplication across sources, conflicting-deadline and reassignment flags, a confirm/dismiss lifecycle, never completed automatically.
+- Briefing and end-of-day report (labelled AI summary on request), search with intents and sources, grouped notifications with quiet hours, data controls, audit log.
+- Workday screen: Briefing, My tasks, Meetings, Slack, Pending responses, Timeline, Ask and Connections. Dashboard briefing items.
+- Tests: `tests/workday.test.ts` (11) and `tests/ui/workday.test.tsx` (4), with stand-in Slack, Google and model.
+
+## Phase 22 — Voice mode & custom voices
+
+- First-class voice control: a speaker toggle in the chat header (on/off, pulses and stops while speaking), driven by the existing speaking state.
+- Voice provider setting `system` | `custom`:
+  - system = macOS `say` voices (offline), with guidance to add premium/Personal voices;
+  - custom = user-configured TTS service (OpenAI-compatible or ElevenLabs), for a specific/cloned voice. Opt-in, warns text is sent out.
+- `customTts.ts`: builds the request, synthesises audio in the main process; the renderer plays the returned clip (`speak_audio` event). Key stored encrypted (`tts_api_key`), never exposed; `voice:setKey`/`voice:status` IPC; `voice:stop` stops both system and custom audio.
+- Tests: `tests/voice.test.ts` (6) and a custom-voice settings case in `tests/ui/hud.test.tsx`. Also hardened the fake bridge's `settings:update` to deep-merge.

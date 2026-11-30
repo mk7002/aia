@@ -471,6 +471,102 @@ CREATE TABLE kg_versions (
 CREATE INDEX idx_kg_versions_entity ON kg_versions(entity_id, created_at DESC);
 `,
   },
+  {
+    version: 12,
+    name: 'workday',
+    sql: `
+-- Workday Intelligence: Slack messages and Google Calendar/Meet meetings (bodies and transcripts
+-- encrypted at rest), tasks extracted from them with evidence, and other work items.
+CREATE TABLE work_messages (
+  id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  channel_id TEXT NOT NULL,
+  channel_name TEXT NOT NULL,
+  channel_type TEXT NOT NULL,
+  thread_ts TEXT,
+  ts TEXT NOT NULL,
+  user_id TEXT,
+  user_name TEXT,
+  permalink TEXT,
+  text_enc TEXT NOT NULL,
+  mentions_me INTEGER NOT NULL DEFAULT 0,
+  from_me INTEGER NOT NULL DEFAULT 0,
+  reply_count INTEGER NOT NULL DEFAULT 0,
+  processed INTEGER NOT NULL DEFAULT 0,
+  sent_at TEXT NOT NULL
+);
+CREATE INDEX idx_work_messages_time ON work_messages(sent_at DESC);
+CREATE INDEX idx_work_messages_channel ON work_messages(channel_id, ts);
+
+CREATE TABLE work_meetings (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  start_at TEXT NOT NULL,
+  end_at TEXT,
+  organizer TEXT,
+  participants TEXT NOT NULL DEFAULT '[]',
+  html_link TEXT,
+  meet_code TEXT,
+  conference_record TEXT,
+  transcript_status TEXT NOT NULL,
+  transcript_enc TEXT,
+  analysis TEXT,
+  analyzed_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_work_meetings_start ON work_meetings(start_at DESC);
+
+CREATE TABLE work_tasks (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  assignee TEXT,
+  assigner TEXT,
+  assignment TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  source_url TEXT,
+  evidence TEXT NOT NULL DEFAULT '[]',
+  deadline TEXT,
+  deadline_text TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  status TEXT NOT NULL DEFAULT 'new',
+  review TEXT NOT NULL DEFAULT 'proposed',
+  confidence REAL NOT NULL,
+  flags TEXT NOT NULL DEFAULT '[]',
+  related TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX idx_work_tasks_status ON work_tasks(review, status, deadline);
+
+CREATE VIRTUAL TABLE work_tasks_fts USING fts5(title, description, assigner, content='work_tasks', content_rowid='rowid', tokenize='porter unicode61');
+CREATE TRIGGER work_tasks_ai AFTER INSERT ON work_tasks BEGIN
+  INSERT INTO work_tasks_fts(rowid, title, description, assigner) VALUES (new.rowid, new.title, new.description, new.assigner);
+END;
+CREATE TRIGGER work_tasks_ad AFTER DELETE ON work_tasks BEGIN
+  INSERT INTO work_tasks_fts(work_tasks_fts, rowid, title, description, assigner) VALUES ('delete', old.rowid, old.title, old.description, old.assigner);
+END;
+CREATE TRIGGER work_tasks_au AFTER UPDATE OF title, description, assigner ON work_tasks BEGIN
+  INSERT INTO work_tasks_fts(work_tasks_fts, rowid, title, description, assigner) VALUES ('delete', old.rowid, old.title, old.description, old.assigner);
+  INSERT INTO work_tasks_fts(rowid, title, description, assigner) VALUES (new.rowid, new.title, new.description, new.assigner);
+END;
+
+-- Decisions, blockers, open questions, dependencies and important discussions (not tasks).
+CREATE TABLE work_items (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  source_type TEXT NOT NULL,
+  evidence TEXT NOT NULL DEFAULT '[]',
+  related_task TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_work_items_kind ON work_items(kind, created_at DESC);
+`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

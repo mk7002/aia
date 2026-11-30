@@ -24,8 +24,25 @@ Jump to any screen, project or conversation, load another memory chip, toggle vo
 ## Quick Ask HUD — ⌥Space
 A floating, always-on-top glass panel over any app (shortcut configurable in **Settings → Experience**; if another app owns the shortcut, Activity says so). Ask, follow up, approve actions inline, Esc to hide, ⤢ to open the conversation in the main window.
 
-## Voice *(local)*
-Replies are read aloud with the built-in macOS voices (`say`, offline, text passed on stdin). Code blocks, tables and URLs are summarised, not read. A new request stops speech. Choose voice and speed in **Settings → Experience → Voice**. To talk to the assistant, use **macOS Dictation** (press 🌐/fn twice) in the message box or Quick Ask.
+## Voice
+Replies are read aloud. Code blocks, tables and URLs are summarised, not read. A new request stops speech. There's a **speaker button in the chat header** to turn it on/off, and it pulses while speaking — click it then to stop. Set it up in **Settings → Experience → Voice**. To talk to the assistant, use **macOS Dictation** (press 🌐/fn twice) in the message box or Quick Ask.
+
+Two voice sources:
+
+- **macOS voices** *(default, offline, no tokens):* the built-in `say` voices (text passed on stdin, never a shell arg). Choose voice and speed. To add more — premium "Siri" voices or other languages — go to **System Settings → Accessibility → Spoken Content → Manage Voices**; they then appear in the picker. Note: macOS **Personal Voice** (your on-device voice clone) is **not** usable here — the `say` CLI doesn't expose it (it needs native AVSpeechSynthesizer APIs with a special entitlement).
+- **Custom voice service** *(opt-in):* your own text-to-speech service for a specific or cloned voice. Pick the shape (**OpenAI-compatible** `/v1/audio/speech`, or **ElevenLabs** `/v1/text-to-speech/{voiceId}`), the endpoint, voice id, optional model, and API key. **This sends each reply's text to that service** with your key. The key is stored encrypted in the Keychain (`tts_api_key`), never shown back, never put in logs or prompts; FRIDAY synthesises the audio in the main process and the window only plays the returned clip. For a cloned voice, create it in your provider and paste its voice id.
+
+### Using your own (cloned) voice
+
+The only way today is the **Custom voice service** with a cloning provider such as **ElevenLabs**:
+
+1. In ElevenLabs: **Voices → Add a new voice → Instant Voice Clone**, upload/record ~1 minute of yourself, name it.
+2. Copy its **Voice ID** and create an **API key**.
+3. FRIDAY → Settings → Experience → Voice → **Custom voice service**, shape **ElevenLabs**, endpoint `https://api.elevenlabs.io/v1/text-to-speech/{voiceId}` (keep `{voiceId}` literal), paste the Voice ID and key → **Save** → **Test voice**.
+
+Each reply's text goes to ElevenLabs (their costs apply). The key is stored encrypted and never shown or logged.
+
+**Limitation:** FRIDAY can't clone a voice on its own and can't use macOS Personal Voice. A cloned voice requires an external service you configure, which receives the reply text.
 
 ## Briefing and vitals *(local)*
 The dashboard greets you by time of day (and name, if set) and builds a status report from FRIDAY's own data: pending approvals, running/failed tasks, uncommitted or unpushed git changes in your projects, proposed memories, routines due in 24 h, follow-ups from your daily notes, backup health and today's token usage. The gauges show real CPU, memory (Activity-Monitor-style), disk and battery figures sampled from this Mac every 3 seconds.

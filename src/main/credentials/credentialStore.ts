@@ -4,7 +4,7 @@ import { FridayError } from '../core/errors';
 import { registerSecret, unregisterSecret } from '../core/redact';
 import { atomicWrite } from '../core/util';
 
-export type CredentialName = 'anthropic_api_key';
+export type CredentialName = 'anthropic_api_key' | 'slack_user_token' | 'google_oauth' | 'google_client_secret' | 'workday_data_key' | 'tts_api_key';
 
 export interface CredentialStore {
   readonly kind: 'keychain' | 'memory';

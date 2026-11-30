@@ -1,3 +1,4 @@
+import { WorkdayScreen } from './screens/WorkdayScreen';
 import { KnowledgeScreen } from './screens/KnowledgeScreen';
 import { EngineeringScreen } from './screens/EngineeringScreen';
 import { FolderPickerHost } from './components/FolderPicker';
@@ -113,6 +114,7 @@ export function App() {
         {route.name === 'daily' && <DailyScreen reportId={route.reportId} />}
         {route.name === 'engineering' && <EngineeringScreen sessionId={route.sessionId} />}
         {route.name === 'knowledge' && <KnowledgeScreen entityId={route.entityId} />}
+        {route.name === 'workday' && <WorkdayScreen />}
         {route.name === 'shortcuts' && <ShortcutsScreen shortcutId={route.shortcutId} autoRun={route.run} />}
         {route.name === 'routines' && <RoutinesScreen />}
         {route.name === 'projects' && <ProjectsScreen projectId={route.projectId} />}

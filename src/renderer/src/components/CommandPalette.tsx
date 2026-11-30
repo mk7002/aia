@@ -25,6 +25,7 @@ import {
   Flame,
   Wrench,
   Network,
+  Briefcase,
 } from 'lucide-react';
 import type { ChipInfo, Project } from '@shared/types';
 import type { Shortcut } from '@shared/shortcuts';
@@ -108,6 +109,12 @@ export function CommandPalette() {
   const commands = useMemo<Command[]>(() => {
     const nav: Array<[string, Route, typeof Search, string?]> = [
       ['Dashboard', { name: 'dashboard' }, LayoutDashboard, 'home briefing status'],
+      [
+        'Workday',
+        { name: 'workday' },
+        Briefcase,
+        'work slack meet meetings tasks briefing assigned deadlines',
+      ],
       [
         'Knowledge',
         { name: 'knowledge' },

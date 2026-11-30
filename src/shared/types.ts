@@ -124,12 +124,25 @@ export interface ExperienceSettings {
   /** Show the boot sequence when a chip loads. */
   bootSequence: boolean;
   voice: {
-    /** Speak FRIDAY's replies aloud (macOS built-in voices, offline). */
+    /** Speak FRIDAY's replies aloud. */
     enabled: boolean;
+    /** 'system' = macOS voices (offline, no tokens); 'custom' = your own TTS service (sends text out). */
+    provider: 'system' | 'custom';
     /** macOS voice name; empty = system default. */
     voice: string;
-    /** Words per minute. */
+    /** Words per minute (system voices). */
     rate: number;
+    /** A user-configured text-to-speech service for a custom/cloned voice. API key is stored separately, encrypted. */
+    custom: {
+      /** OpenAI: .../v1/audio/speech. ElevenLabs: .../v1/text-to-speech/{voiceId}. */
+      endpoint: string;
+      /** Request/response shape. */
+      format: 'openai' | 'elevenlabs';
+      /** Model id (OpenAI-style services). */
+      model: string;
+      /** Voice id or name. */
+      voiceId: string;
+    };
   };
   /** Global shortcut for the Quick Ask HUD (Electron accelerator). Empty = disabled. */
   quickAskShortcut: string;
@@ -158,7 +171,7 @@ export interface SyncRun {
 
 /** Where clicking a notification takes you. */
 export interface NotifyLink {
-  route: 'chat' | 'shortcuts' | 'challenges' | 'routines' | 'tasks' | 'memory' | 'dashboard' | 'daily';
+  route: 'chat' | 'shortcuts' | 'challenges' | 'routines' | 'tasks' | 'memory' | 'dashboard' | 'daily' | 'workday';
   id?: string;
 }
 
@@ -261,6 +274,7 @@ export interface Settings {
   sync: SyncSettings;
   knowledge: KnowledgeSettings;
   connectors: ConnectorSettings;
+  workday: import('./workday').WorkdaySettings;
 }
 
 export interface ConnectorSettings {
@@ -416,6 +430,7 @@ export type AgentEvent =
   | { type: 'conversation_updated'; conversation: Conversation }
   | { type: 'reminder'; schedule: Schedule; missed: boolean }
   | { type: 'voice'; speaking: boolean }
+  | { type: 'speak_audio'; audio: string; mime: string }
   | { type: 'sync_completed'; run: SyncRun }
   | { type: 'claude_jobs'; jobs: ClaudeJob[] }
   | { type: 'challenge_updated'; challenge: import('./challenges').Challenge }
@@ -423,6 +438,7 @@ export type AgentEvent =
   | { type: 'challenge_celebrate'; kind: 'perfect_day'; count: number }
   | { type: 'daily_report'; report: import('./daily').DailyReport }
   | { type: 'engineering_updated'; session: import('./engineering').EngineeringSession }
+  | { type: 'workday_updated' }
   | { type: 'shortcut_run'; run: import('./shortcuts').ShortcutRun }
   | { type: 'claude_limits'; limits: ClaudeLimits }
   | { type: 'import_progress'; done: number; total: number; proposed: number; failed: number; current: string | null; finished: boolean }
@@ -631,7 +647,7 @@ export interface SkillDetail extends SkillSummary {
 // ---------------------------------------------------------------- activity
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-export type ActivityCategory = 'provider' | 'tool' | 'file' | 'permission' | 'project' | 'memory' | 'task' | 'system' | 'approval' | 'backup';
+export type ActivityCategory = 'provider' | 'tool' | 'file' | 'permission' | 'project' | 'memory' | 'task' | 'system' | 'approval' | 'backup' | 'integration';
 
 export interface ActivityLog {
   id: string;
@@ -728,7 +744,7 @@ export interface BriefingItem {
   title: string;
   detail?: string;
   /** Where clicking the item should take the user. */
-  link?: { route: 'tasks' | 'projects' | 'memory' | 'usage' | 'routines' | 'settings' | 'chat' | 'challenges' | 'knowledge'; id?: string };
+  link?: { route: 'tasks' | 'projects' | 'memory' | 'usage' | 'routines' | 'settings' | 'chat' | 'challenges' | 'knowledge' | 'workday'; id?: string };
 }
 
 export interface Briefing {

@@ -48,7 +48,8 @@ test('a file trigger runs a shortcut automatically, and the wrap-up reflects the
 
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('button', { name: 'Daily', exact: true }).click();
-    await page.getByTestId('daily-wrapup').locator('xpath=ancestor::section').getByRole('button', { name: 'Write now' }).click();
+    // The button is "Write now", or "Rewrite" if the scheduler already generated the evening wrap-up.
+    await page.getByTestId('daily-wrapup').locator('xpath=ancestor::section').getByRole('button', { name: /Write now|Rewrite/ }).click();
     const wrap = page.getByTestId('daily-wrapup');
     await expect(wrap).toContainText('Add login screen', { timeout: 30_000 });
     await expect(wrap).toContainText('1 uncommitted file');

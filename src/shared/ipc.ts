@@ -4,6 +4,7 @@ import type { ChatModels } from './models';
 import type { DailyKind, DailyReport, DailySchedule, DailySettings } from './daily';
 import type { Shortcut, ShortcutDraft, ShortcutRun } from './shortcuts';
 import type { ConnectorStatus } from './connectors';
+import type { Briefing as WorkBriefing, ConnectionStatus, EndOfDayReport, WorkItem, WorkItemKind, WorkMeeting, WorkMessage, WorkPriority, WorkSearchAnswer, WorkSource, WorkTask, WorkTaskFlag, WorkTaskReview, WorkTaskStatus } from './workday';
 import type { EngineeringDetail, EngineeringSession, RollbackResult } from './engineering';
 import type { ConsolidationReport, EntityDetail, EntityType, IndexReport, KgEntity, KnowledgeAnswer, KnowledgeCategory, KnowledgeQuery, KnowledgeStats, ReviewFlag, TimelineBucket } from './knowledge';
 import type { Challenge, ChallengeDraft } from './challenges';
@@ -67,6 +68,9 @@ export interface IpcContract {
   'voice:speak': { req: { text: string }; res: { spoken: boolean } };
   'voice:stop': { req: void; res: void };
   'voice:voices': { req: void; res: Array<{ name: string; locale: string }> };
+  'voice:status': { req: void; res: { hasKey: boolean; systemAvailable: boolean } };
+  /** Store (or, with empty, clear) the custom voice service key. Never read back. */
+  'voice:setKey': { req: { key: string }; res: void };
   'routines:list': { req: void; res: Schedule[] };
   'routines:create': { req: { kind: 'reminder' | 'prompt'; title: string; prompt?: string; at: string; repeat: ScheduleRepeat }; res: Schedule };
   'routines:setEnabled': { req: { id: string; enabled: boolean }; res: Schedule };
@@ -155,6 +159,28 @@ export interface IpcContract {
   /** Connectors found in Claude Code's configuration and on claude.ai (refresh: look again). */
   'connectors:list': { req: { refresh?: boolean }; res: ConnectorStatus[] };
   'connectors:setEnabled': { req: { id: string; enabled: boolean }; res: ConnectorStatus[] };
+  'workday:status': { req: void; res: ConnectionStatus };
+  /** The token goes to the main process once and is stored encrypted; it is never sent back. */
+  'workday:connectSlack': { req: { token: string }; res: ConnectionStatus };
+  'workday:disconnectSlack': { req: void; res: ConnectionStatus };
+  'workday:setGoogleClient': { req: { clientId: string; clientSecret: string }; res: ConnectionStatus };
+  'workday:connectGoogle': { req: void; res: ConnectionStatus };
+  'workday:disconnectGoogle': { req: void; res: ConnectionStatus };
+  'workday:sync': { req: void; res: ConnectionStatus };
+  'workday:briefing': { req: { withSummary?: boolean }; res: WorkBriefing };
+  'workday:endOfDay': { req: { withSummary?: boolean }; res: EndOfDayReport };
+  'workday:tasks': { req: { status?: WorkTaskStatus[]; review?: WorkTaskReview[]; source?: WorkSource; person?: string; priority?: WorkPriority; since?: string; until?: string }; res: WorkTask[] };
+  'workday:updateTask': { req: { id: string; review?: WorkTaskReview; status?: WorkTaskStatus; title?: string; description?: string; deadline?: string | null; priority?: WorkPriority; clearFlag?: WorkTaskFlag }; res: WorkTask };
+  'workday:meetings': { req: { since?: string; until?: string }; res: WorkMeeting[] };
+  'workday:messages': { req: { since?: string; onlyMine?: boolean }; res: WorkMessage[] };
+  'workday:items': { req: { kinds?: WorkItemKind[]; since?: string }; res: WorkItem[] };
+  'workday:search': { req: { question: string; withAnswer?: boolean }; res: WorkSearchAnswer };
+  /** Generate a reply you could paste into Slack (FRIDAY never sends it). */
+  'workday:draftReply': { req: { id: string }; res: { draft: string; channel: string; permalink: string | null } | null };
+  /** Open a new chat (Engineering Mode) that works on this task; returns where to go. */
+  'workday:toChat': { req: { id: string }; res: { conversationId: string; runId: string } };
+  'workday:deleteData': { req: void; res: ConnectionStatus };
+  'workday:slackManifest': { req: void; res: string };
   'knowledge:stats': { req: void; res: KnowledgeStats };
   'knowledge:query': { req: KnowledgeQuery; res: KnowledgeAnswer };
   'knowledge:list': { req: { types?: EntityType[]; categories?: KnowledgeCategory[]; projectId?: string | null; since?: string; until?: string; flagged?: ReviewFlag; includeArchived?: boolean; limit?: number; offset?: number }; res: { items: KgEntity[]; total: number } };
@@ -228,7 +254,7 @@ export type IpcRequest<C extends IpcChannel> = IpcContract[C]['req'];
 export type IpcResponse<C extends IpcChannel> = IpcContract[C]['res'];
 
 export const IPC_CHANNELS = [
-  'app:info', 'app:dashboard', 'app:toolchains', 'app:openPath', 'app:selectDirectory', 'app:selectFiles', 'app:openExternal', 'app:copy', 'app:diagnostics', 'usage:summary', 'usage:conversation', 'system:vitals', 'briefing:get', 'voice:speak', 'voice:stop', 'voice:voices',
+  'app:info', 'app:dashboard', 'app:toolchains', 'app:openPath', 'app:selectDirectory', 'app:selectFiles', 'app:openExternal', 'app:copy', 'app:diagnostics', 'usage:summary', 'usage:conversation', 'system:vitals', 'briefing:get', 'voice:speak', 'voice:stop', 'voice:voices', 'voice:status', 'voice:setKey',
   'routines:list', 'routines:create', 'routines:setEnabled', 'routines:delete', 'window:quickAsk', 'window:showMain', 'banner:click', 'banner:close',
   'settings:get', 'settings:update', 'data:inspectFolder', 'data:relocate',
   'provider:status', 'provider:refreshStatus', 'provider:setApiKey', 'provider:removeApiKey', 'provider:test', 'provider:listModels',
@@ -240,7 +266,7 @@ export const IPC_CHANNELS = [
   'memory:readFile', 'memory:writeFile', 'memory:consolidate', 'memory:reindex', 'memory:approve',
   'import:selectSource', 'import:preview', 'import:run', 'import:status', 'import:distill', 'import:cancel', 'sync:status', 'sync:run', 'claude:activity', 'claude:checkLimits',
   'challenges:list', 'challenges:save', 'challenges:delete', 'challenges:archive', 'challenges:duplicate', 'challenges:checkIn', 'challenges:addValue', 'challenges:plan', 'challenges:coach',
-  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'connectors:list', 'connectors:setEnabled', 'knowledge:stats', 'knowledge:query', 'knowledge:list', 'knowledge:entity', 'knowledge:timeline', 'knowledge:update', 'knowledge:delete', 'knowledge:restore', 'knowledge:dismiss', 'knowledge:promote', 'knowledge:rebuild', 'knowledge:consolidate', 'knowledge:extract', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
+  'shortcuts:list', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:trust', 'shortcuts:pin', 'shortcuts:move', 'shortcuts:folders', 'shortcuts:automations', 'daily:get', 'daily:generate', 'daily:settings', 'daily:answer', 'engineering:list', 'connectors:list', 'connectors:setEnabled', 'workday:status', 'workday:connectSlack', 'workday:disconnectSlack', 'workday:setGoogleClient', 'workday:connectGoogle', 'workday:disconnectGoogle', 'workday:sync', 'workday:briefing', 'workday:endOfDay', 'workday:tasks', 'workday:updateTask', 'workday:meetings', 'workday:messages', 'workday:items', 'workday:search', 'workday:deleteData', 'workday:draftReply', 'workday:toChat', 'workday:slackManifest', 'knowledge:stats', 'knowledge:query', 'knowledge:list', 'knowledge:entity', 'knowledge:timeline', 'knowledge:update', 'knowledge:delete', 'knowledge:restore', 'knowledge:dismiss', 'knowledge:promote', 'knowledge:rebuild', 'knowledge:consolidate', 'knowledge:extract', 'engineering:get', 'engineering:rollback', 'engineering:resume', 'engineering:stop', 'shortcuts:createFolder', 'shortcuts:renameFolder', 'shortcuts:deleteFolder', 'shortcuts:run', 'shortcuts:cancel', 'shortcuts:runs', 'shortcuts:branches', 'shortcuts:pickFolder', 'shortcuts:reveal', 'shortcuts:draft',
   'backup:create', 'backup:validate', 'backup:restore', 'backup:selectArchive', 'backup:autoStatus', 'backup:runAuto',
   'projects:list', 'projects:get', 'projects:add', 'projects:update', 'projects:remove', 'projects:reindex',
   'skills:list', 'skills:get', 'skills:save', 'skills:setEnabled',

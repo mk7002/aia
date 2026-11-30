@@ -79,7 +79,9 @@ const edgesFrom = (app: TestApp['app'], e: KgEntity, type: RelationType) =>
 describe('Knowledge graph — schema and compatibility', () => {
   it('migrates to v11 and leaves existing memories untouched', async () => {
     t = await createTestApp();
-    expect(LATEST_SCHEMA_VERSION).toBe(11);
+    expect(LATEST_SCHEMA_VERSION).toBeGreaterThanOrEqual(11);
+    const tables = (t.app.db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table')").all() as Array<{ name: string }>).map((r) => r.name);
+    for (const name of ['kg_entities', 'kg_edges', 'kg_versions', 'work_messages', 'work_meetings', 'work_tasks', 'work_items']) expect(tables).toContain(name);
     const before = await t.app.memory.save('I prefer pnpm', 'preference');
     const memoryFile = readFileSync(path.join(t.app.paths.brain, 'MEMORY.md'), 'utf8');
     await fixture(t.app);
